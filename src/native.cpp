@@ -33,7 +33,12 @@ HMODULE ownModule=nullptr,realDxgi=nullptr;std::recursive_mutex renderMutex;std:
 ULONGLONG lastMouseMessage[3]{};std::atomic<bool> editing{false};HIMC savedImeContext=nullptr;bool imeDetached=false;sketch::App app;sketch::GameGridWorker gameGrid;sketch::FeedbackLauncher feedback;sketch::PreferenceStore preferences;WNDPROC previousWndProc=nullptr;HWND gameWindow=nullptr;
 sketch::GameWindowInput gameWindowInput;
 sketch::ForegroundKeyboard overlayKeyboard;
+#ifdef STARSKETCH_LOADER_TRIAL
+std::wstring gameDirectory();
+std::wstring basePath(){return gameDirectory();}
+#else
 std::wstring basePath(){wchar_t buffer[32768];DWORD n=GetModuleFileNameW(ownModule,buffer,32768);std::wstring path(buffer,n);return path.substr(0,path.find_last_of(L"\\/")+1);}
+#endif
 std::wstring gameDirectory(){wchar_t buffer[32768];DWORD n=GetModuleFileNameW(nullptr,buffer,32768);if(!n||n>=32768)return {};std::wstring path(buffer,n);auto slash=path.find_last_of(L"\\/");return slash==std::wstring::npos?std::wstring():path.substr(0,slash+1);}
 bool appendLog(const std::wstring& path,const char* line,DWORD length){
  HANDLE file=CreateFileW(path.c_str(),FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -69,7 +74,11 @@ void logGridFailure(UINT64 width,UINT height){
  for(const auto& line:gameGrid.failureDetails())log("[%s] grid_request=%llu pid=%lu %s",sketch::errorInfo(id).code,request,pid,line.c_str());
 }
 void require(HRESULT hr,const char*what){if(FAILED(hr)){log("[SS-DX12-001] %s: HRESULT=0x%08lx",what,(unsigned long)hr);throw std::runtime_error(what);}}
-void systemDxgi(){static std::once_flag once;std::call_once(once,[]{wchar_t path[MAX_PATH];GetSystemDirectoryW(path,MAX_PATH);wcscat_s(path,L"\\dxgi.dll");realDxgi=LoadLibraryW(path);try{sketch::probe::start([](const char* message){log("%s",message);});}catch(...){log("[SS-INPUT-002] Controller hook initialization failed");}log("StarSketch %s | camera diagnostics 20261026 | camera picker preview adopt 20261026 | quarter viewport fix 20261026 | camera capture fix 20261027 | background camera sampling 20261029 | camera recovery preview 20261029 | error report helper 20261029 | scene camera preview 20261029 | %s | independent DX12 overlay | system DXGI loaded=%d",sketch::CurrentVersion,sketch::DiagnosticsBuild,realDxgi!=nullptr);});}
+void systemDxgi(){static std::once_flag once;std::call_once(once,[]{wchar_t path[MAX_PATH];GetSystemDirectoryW(path,MAX_PATH);wcscat_s(path,L"\\dxgi.dll");realDxgi=LoadLibraryW(path);
+#ifdef STARSKETCH_LOADER_TRIAL
+ log("StarSketch ML trial 1 | ssloader | CreateDXGIFactory2 | PID %lu",GetCurrentProcessId());
+#endif
+ try{sketch::probe::start([](const char* message){log("%s",message);});}catch(...){log("[SS-INPUT-002] Controller hook initialization failed");}log("StarSketch %s | camera diagnostics 20261026 | camera picker preview adopt 20261026 | quarter viewport fix 20261026 | camera capture fix 20261027 | background camera sampling 20261029 | camera recovery preview 20261029 | error report helper 20261029 | scene camera preview 20261029 | %s | independent DX12 overlay | system DXGI loaded=%d",sketch::CurrentVersion,sketch::DiagnosticsBuild,realDxgi!=nullptr);});}
 template<class T>T real(const char*name){systemDxgi();return reinterpret_cast<T>(GetProcAddress(realDxgi,name));}
 std::string graphicsEnvironment(ID3D12Device* device){
  auto create=real<HRESULT(WINAPI*)(REFIID,void**)>("CreateDXGIFactory1");Com<IDXGIFactory4> factory;Com<IDXGIAdapter1> adapter;DXGI_ADAPTER_DESC1 desc{};
@@ -244,8 +253,10 @@ public:
    auto&io=ImGui::GetIO();app.resize(io.DisplaySize.x,io.DisplaySize.y);
    // Process-lifetime state: workers hold a module reference and publish only an
    // atomic numeric version. Network I/O and parsing never run on this thread.
+#ifndef STARSKETCH_LOADER_TRIAL
    static auto updateChecker=new sketch::RuntimeUpdateChecker;
    app.availableUpdate=updateChecker->poll(sketch::GridRefresh::now());
+#endif
    auto levelTime=sketch::GridRefresh::now();if(app.levelWatch.due(levelTime)){
     sketch::LevelIdentity identity;bool available=gameGrid.readCurrentLevel(identity);
     if(app.observeLevel(available?&identity:nullptr,levelTime))log("Level change confirmed: logical=%dx%d auto_clear=%d",identity.columns,identity.rows,app.autoClearOnLevel?1:0);
@@ -347,4 +358,15 @@ extern "C" HRESULT WINAPI ProxyCreateDXGIFactory1(REFIID iid,void**out){auto fn=
 extern "C" HRESULT WINAPI ProxyCreateDXGIFactory2(UINT flags,REFIID iid,void**out){auto fn=real<HRESULT(WINAPI*)(UINT,REFIID,void**)>("CreateDXGIFactory2");if(!fn)return E_NOINTERFACE;auto hr=fn(flags,iid,out);if(SUCCEEDED(hr))hookFactory(*out);return hr;}
 extern "C" HRESULT WINAPI ProxyDXGIGetDebugInterface1(UINT flags,REFIID iid,void**out){auto fn=real<HRESULT(WINAPI*)(UINT,REFIID,void**)>("DXGIGetDebugInterface1");return fn?fn(flags,iid,out):E_NOINTERFACE;}
 extern "C" HRESULT WINAPI ProxyDXGIDeclareAdapterRemovalSupport(){auto fn=real<HRESULT(WINAPI*)()>("DXGIDeclareAdapterRemovalSupport");return fn?fn():S_OK;}
-BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){ownModule=module;DisableThreadLibraryCalls(module);}return TRUE;}
+#ifdef STARSKETCH_LOADER_TRIAL
+#include "loader_factory.hpp"
+#endif
+BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID){
+ if(reason==DLL_PROCESS_ATTACH){
+  ownModule=module;DisableThreadLibraryCalls(module);
+#ifdef STARSKETCH_LOADER_TRIAL
+  return sketch::loader::attachFactory(module);
+#endif
+ }
+ return TRUE;
+}

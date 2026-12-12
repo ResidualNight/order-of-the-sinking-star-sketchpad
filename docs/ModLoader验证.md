@@ -19,3 +19,11 @@
 在源码目录运行 build-loader-probe.ps1，传入 -InstallerArchive 指向未修改的 0.3.4 正式安装 ZIP，必要时传入 -ToolchainPath 指向 LLVM-MinGW。默认测试使用隔离目录和自有 Windows 测试进程。只有显式提供 -CommunityLoader 指向已自行核实来源的社区 winmm.dll 才会在隔离测试进程中运行该外部 DLL。隔离目录不提供系统安全沙箱。请勿传入来源不明的文件。
 
 测试程序与真实游戏独立，不会启动或修改真实游戏。测试进程验证不代表真实游戏、DX12 绘图、相机或输入功能验收。
+
+## DX12 本机试用版 ML 1
+
+这是独立分支上的开发试验。只有显式指定 build.ps1 的 -LoaderTrial 参数时才构建 build\StarSketch.dll，普通构建仍输出 dxgi.dll。测试程序 tests\loader_dx12_tests.ps1 使用 -LoaderArchive（上文的外部压缩包）、-OrdinaryArchive（0.3.4 正式安装包）和 -ToolchainPath（LLVM-MinGW），在临时目录运行两个隐藏窗口进程。第三方 DLL 不随包提供。
+
+独立插件路径固定为 ssmods\StarSketch.dll，字体和日志仍位于游戏根目录下的原位置。只有在主程序名称、加载器路径、系统 DXGI 和唯一的工厂入口均匹配，并且没有同目录 dxgi.dll 时才启用。沿用普通版交换链、绘图、手柄和网格代码，不在加载器初始化回调里创建 DXGI 工厂。试用版不请求在线更新，提示带 ML 标识，设置与普通版共用。已加载其他版本或恢复了原入口时，试用插件拒绝初始化。
+
+本机经明确授权临时切换测试，不改变 SS-LOAD-003 诊断工具的启用条件。游戏退出后才能切换或恢复。测试期间不要运行普通版安装、修复或更新。实机关注 Steam 启动后左下角的「草稿纸 · ML」、E 键开关和移动松键、切关和吸附、手柄 LT+RT。故障时保留 ssloader.log 和 StarSketch.log。

@@ -1,4 +1,4 @@
-param([switch]$Debug,[string]$ToolchainPath)
+﻿param([switch]$Debug,[switch]$LoaderTrial,[string]$ToolchainPath)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 if(!$ToolchainPath){$ToolchainPath=Join-Path $root 'tools\llvm-mingw-20251021-ucrt-x86_64'}
@@ -9,7 +9,9 @@ $out=Join-Path $root 'build'
 [IO.Directory]::CreateDirectory($out)|Out-Null
 $common=@('-std=c++17','-O2','-static','-fms-extensions','-DUNICODE','-D_UNICODE','-DNOMINMAX',('-I'+(Join-Path $root 'src')),('-I'+$imgui))
 $sources=@('src\native.cpp','src\gamepad_bridge.cpp','src\controller_probe.cpp','src\controller_runtime.cpp','src\feedback.cpp','src\ui.cpp','src\controller_ui.cpp','src\game_grid.cpp','src\scene_camera.cpp','src\game_grid_worker.cpp','src\update_check.cpp','src\preferences.cpp','third_party\imgui-1.91.9b\imgui.cpp','third_party\imgui-1.91.9b\imgui_draw.cpp','third_party\imgui-1.91.9b\imgui_tables.cpp','third_party\imgui-1.91.9b\imgui_widgets.cpp','third_party\imgui-1.91.9b\backends\imgui_impl_dx12.cpp','third_party\imgui-1.91.9b\backends\imgui_impl_win32.cpp')|ForEach-Object{Join-Path $root $_}
-& $compiler @common -DNDEBUG -DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD -shared @sources (Join-Path $root 'src\dxgi.def') -o (Join-Path $out 'dxgi.dll') -ld3d12 -ld3dcompiler -ldxguid -luser32 -lgdi32 -ldwmapi -limm32 -lshcore -lbcrypt -lwinhttp -lxmllite -lshlwapi -lole32 -lshell32
+$entry=if($LoaderTrial){'-DSTARSKETCH_LOADER_TRIAL'}else{Join-Path $root 'src\dxgi.def'}
+$outputName=if($LoaderTrial){'StarSketch.dll'}else{'dxgi.dll'}
+& $compiler @common -DNDEBUG -DIMGUI_IMPL_WIN32_DISABLE_GAMEPAD -shared @sources $entry -o (Join-Path $out $outputName) -ld3d12 -ld3dcompiler -ldxguid -luser32 -lgdi32 -ldwmapi -limm32 -lshcore -lbcrypt -lwinhttp -lxmllite -lshlwapi -lole32 -lshell32
 if($LASTEXITCODE -ne 0){throw 'Plugin compilation failed'}
 & $compiler @common (Join-Path $root 'tests\core_tests.cpp') (Join-Path $root 'src\scene_camera.cpp') -o (Join-Path $out 'core_tests.exe')
 if($LASTEXITCODE -ne 0){throw 'Core tests compilation failed'}

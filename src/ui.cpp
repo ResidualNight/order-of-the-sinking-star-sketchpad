@@ -485,7 +485,13 @@ void App::frame(float w,float h){
  resize(w,h);uiScale=std::clamp(h/1080.f,.75f,2.4f);ImGui::GetIO().FontGlobalScale=19.f/32.f*uiScale;
  bindings.update();shortcuts();padActions(w,h);
  if(editing){ImGui::BeginDisabled(padWheel);if(padLayout)padPanel(w,h);else{panel();if(padQuick)padPanel(w,h);}cameraPickerPanel(w,h);settingsPanel();errorReportPanel(w,h);ImGui::EndDisabled();}
- else{float s=uiScale;auto dl=ImGui::GetForegroundDrawList();auto label=bindings.label(Action::Toggle);float width=std::max(37.f*s,ImGui::CalcTextSize(label.c_str()).x+14*s);keycap(dl,{20*s,h-51*s},{20*s+width,h-18*s},label.c_str());if(padEntryEnabled&&padInput.connected){padicons::draw(dl,{29*s+width,h-51*s},33*s,PadControl::LT);dl->AddText({64*s+width,h-43*s},IM_COL32(238,215,154,205),"+");padicons::draw(dl,{77*s+width,h-51*s},33*s,PadControl::RT);width+=92*s;}dl->AddText({31*s+width,h-43*s},IM_COL32(238,215,154,205),"草稿纸");}
+ else{
+#ifdef STARSKETCH_LOADER_TRIAL
+ constexpr auto hint="草稿纸 · ML";
+#else
+ constexpr auto hint="草稿纸";
+#endif
+ float s=uiScale;auto dl=ImGui::GetForegroundDrawList();auto label=bindings.label(Action::Toggle);float width=std::max(37.f*s,ImGui::CalcTextSize(label.c_str()).x+14*s);keycap(dl,{20*s,h-51*s},{20*s+width,h-18*s},label.c_str());if(padEntryEnabled&&padInput.connected){padicons::draw(dl,{29*s+width,h-51*s},33*s,PadControl::LT);dl->AddText({64*s+width,h-43*s},IM_COL32(238,215,154,205),"+");padicons::draw(dl,{77*s+width,h-51*s},33*s,PadControl::RT);width+=92*s;}dl->AddText({31*s+width,h-43*s},IM_COL32(238,215,154,205),hint);}
  canvas(w,h);drawPadWheel(w,h);padRtPrevious=padRt;padPrevious=padInput.buttons;padHeldPrevious=padHeld;
 }
 }
