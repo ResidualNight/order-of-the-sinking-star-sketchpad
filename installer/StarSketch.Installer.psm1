@@ -19,6 +19,9 @@ $script:PayloadMap=[ordered]@{
 }
 $script:ManagerFiles=@('StarSketch-Setup.ps1','StarSketch.Installer.psm1','StarSketch-安装卸载.cmd','StarSketch-package.json')
 $script:OwnedPaths=@($script:PayloadMap.Values)+@($script:ManagerFiles | ForEach-Object{"$script:ManagerName/$_"})
+$script:PluginPath='ssmods/StarSketch.dll'
+$script:LoaderHash='6ba0ce7b05d800fd67cdcf3d2187a959e217cbefff445250ab9e988fb93cc7ab'
+$script:LoaderPaths=@($script:PluginPath,'winmm.dll')
 function Format-StarSketchError($Message){
  if($Message -is [Exception]){
   for($cause=$Message;$cause;$cause=$cause.InnerException){if($cause.Message -match '^\[SS-(INSTALL|UPDATE|COMPAT|LOAD)-\d{3}\] '){return $cause.Message}}
@@ -61,7 +64,7 @@ function Get-StarSketchGameDirectory([string]$Path){
  return $root
 }
 function Get-StarSketchTarget([string]$Root,[string]$Relative){
- if($Relative -ne $script:StateName -and $Relative -notin $script:OwnedPaths){throw "[SS-INSTALL-006] 安装记录包含不属于草稿纸的文件，已停止操作：$Relative"}
+ if($Relative -ne $script:StateName -and $Relative -notin $script:OwnedPaths -and $Relative -notin $script:LoaderPaths){throw "[SS-INSTALL-006] 安装记录包含不属于草稿纸的文件，已停止操作：$Relative"}
  $full=[IO.Path]::GetFullPath((Join-Path $Root $Relative))
  if(!$full.StartsWith($Root.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '[SS-INSTALL-007] 文件路径超出所选游戏目录。'}
  Assert-StarSketchPlainPath $full
@@ -89,19 +92,37 @@ function Get-StarSketchPackage([string]$Path){
    }
   }
  }
+ if($info.PSObject.Properties['loader_plugin']){
+  $plugin=$info.loader_plugin
+  if($plugin.sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $plugin.size -lt 1MB -or $plugin.size -gt 8MB -or
+     $plugin.gzip_base64 -isnot [string] -or $plugin.gzip_base64.Length -gt 12MB -or
+     $plugin.sha256 -notin $info.known_loader_plugins -or @($info.known_loader_plugins -cnotmatch '\A[0-9a-f]{64}\z').Count){
+    throw '[SS-INSTALL-010] 兼容版组件清单无效。'
+  }
+ }
  return $info
 }
 function Read-StarSketchState([string]$Root,$Package){
  $statePath=Get-StarSketchTarget $Root $script:StateName
  if(!(Test-Path -LiteralPath $statePath)){return $null}
  $state=Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
- if($state.product -ne $script:Product -or $state.schema -ne 1 -or $state.version -notmatch '^\d+\.\d+\.\d+$'){throw '[SS-INSTALL-015] 现有安装记录无效，未改动任何文件。'}
+ if($state.product -ne $script:Product -or $state.schema -notin @(1,2) -or $state.version -notmatch '^\d+\.\d+\.\d+$'){throw '[SS-INSTALL-015] 现有安装记录无效，未改动任何文件。'}
  $files=@($state.files)
  if(!$files.Count -or $files.Count -gt 32){throw '[SS-INSTALL-016] 安装记录文件数量无效。'}
  $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
  foreach($item in $files){
-  if(!$seen.Add([string]$item.path) -or $item.sha256 -notmatch '^[0-9a-f]{64}$' -or $item.path -eq $script:StateName){throw '[SS-INSTALL-017] 安装记录包含重复或无效条目。'}
+  if(($state.schema -eq 1 -and $item.path -in $script:LoaderPaths) -or !$seen.Add([string]$item.path) -or $item.sha256 -notmatch '^[0-9a-f]{64}$' -or $item.path -eq $script:StateName){throw '[SS-INSTALL-017] 安装记录包含重复或无效条目。'}
   $null=Get-StarSketchTarget $Root $item.path
+ }
+ if($state.schema -eq 2){
+  $plugin=@($files | Where-Object path -eq $script:PluginPath)
+  $loader=@($files | Where-Object path -eq 'winmm.dll')
+  if(!$Package.PSObject.Properties['loader_plugin'] -or $state.mode -ne 'loader' -or $seen.Contains('dxgi.dll') -or
+     $plugin.Count -ne 1 -or $plugin[0].sha256 -notin $Package.known_loader_plugins -or
+     ($loader.Count -and $loader[0].sha256 -ne $script:LoaderHash)){
+   throw '[SS-INSTALL-040] 无法确认兼容版归属，请使用相同或更新版本的完整安装器。'
+  }
+  return $state
  }
  $dll=@($files | Where-Object path -eq 'dxgi.dll')
  if($dll.Count -ne 1 -or $dll[0].sha256 -notin @($Package.known_dll_sha256)){throw '[SS-INSTALL-018] 无法确认现有 DLL 属于本工具，请使用对应版本的管理工具。'}
@@ -397,6 +418,8 @@ function Get-StarSketchLoadStatus([string]$Root){
 function Get-StarSketchStatus([string]$GameDirectory,$Package,[switch]$CheckLoad){
  $root=Get-StarSketchGameDirectory $GameDirectory
  $state=Read-StarSketchState $root $Package
+ if($state -and $state.schema -eq 2){return Get-StarSketchLoaderStatus $root $state $CheckLoad}
+ Assert-StarSketchNoLoaderConflict $root
  $manual=!$state
  if(!$state){$state=Get-StarSketchLegacyState $root $Package}
  if(!$state){
@@ -506,7 +529,158 @@ function Restore-StarSketchChanges($Changes){
  }
  return @($errors.ToArray())
 }
+function Assert-StarSketchNoLoaderConflict([string]$Root){
+ if((Test-Path -LiteralPath (Join-Path $Root 'StarSketch-ML-Backup')) -or
+    (Test-Path -LiteralPath (Join-Path $Root $script:PluginPath))){
+  throw '[SS-INSTALL-041] 检测到独立测试版或未登记的兼容版。请先用原工具恢复普通版，避免双重加载。'
+ }
+}
+function Get-StarSketchLoaderStatus([string]$Root,$State,[bool]$CheckLoad){
+ Assert-StarSketchOwnedFiles $Root $State
+ $plugin=Get-StarSketchTarget $Root $script:PluginPath
+ $loader=Get-StarSketchTarget $Root 'winmm.dll'
+ $ready=$false
+ $message="已安装 StarSketch $($State.version) 兼容版（Mod Loader）。"
+ if(Test-Path -LiteralPath (Join-Path $Root 'dxgi.dll')){$message+='[SS-INSTALL-041] 发现同目录 dxgi.dll，兼容版将停止加载。请先检查冲突。'}
+ elseif(!(Test-Path -LiteralPath $loader) -or (Get-StarSketchHash $loader) -ne $script:LoaderHash){
+  $message+='[SS-INSTALL-042] 加载器缺失或不是已验证的版本。请恢复普通版或重新导入加载器。'
+ }elseif(!(Test-Path -LiteralPath $plugin) -or !(Test-Path -LiteralPath (Get-StarSketchTarget $Root 'StarSketch-assets/NotoSerifSC.ttf'))){
+  $message+='[SS-LOAD-001] 兼容版组件不全，请退出游戏后点击「安装 / 更新」修复。'
+ }else{
+  $ready=$true
+  if($CheckLoad){
+   $snap=Get-StarSketchDxgiSnapshot (Join-Path $Root 'sinking_star.exe')
+   if($snap.state -eq 'running'){
+    $paths=@($snap.modules | ForEach-Object FileName)
+    if($plugin -in $paths -and $loader -in $paths){$message+='已确认本次游戏加载了社区加载器和草稿纸插件。'}
+    else{$message+='[SS-LOAD-008] 本次游戏未完整加载兼容版，请查看 ssloader.log 和 StarSketch.log。'}
+   }elseif($snap.state -eq 'not_running'){$message+='从 Steam 启动，查看左下角「草稿纸 · ML」。'}
+   else{$message+='暂时无法确认本次加载状态，请只保留当前目录的一个实例再检查。'}
+  }
+ }
+ [pscustomobject]@{root=$Root;installed=$true;runtime_files_present=$ready;version=$State.version;update_version=$State.version;installation='loader';display_version=$State.version;compatibility_target=$null;load_report='';message=$message}
+}
+function Get-StarSketchPluginBytes($Package){
+ $p=$Package.loader_plugin
+ try{
+  $stream=[IO.MemoryStream]::new([Convert]::FromBase64String($p.gzip_base64))
+  try{
+   $gzip=[IO.Compression.GZipStream]::new($stream,[IO.Compression.CompressionMode]::Decompress)
+   try{
+    $data=[byte[]]::new([int]$p.size)
+    $offset=0
+    while($offset -lt $data.Length){
+     $n=$gzip.Read($data,$offset,$data.Length-$offset)
+     if(!$n){throw 'short'}
+     $offset+=$n
+    }
+    if($gzip.ReadByte() -ne -1){throw 'long'}
+    return ,$data
+   }finally{$gzip.Dispose()}
+  }finally{$stream.Dispose()}
+ }catch{throw '[SS-INSTALL-043] 无法读取兼容版组件，请重新完整解压安装器。'}
+}
+function Read-StarSketchLoaderZip([string]$Archive){
+ Assert-StarSketchPlainPath $Archive
+ Add-Type -AssemblyName System.IO.Compression.FileSystem
+ try{
+  if((Get-Item -LiteralPath $Archive).Length -gt 8MB){throw 'oversized'}
+  $zip=[IO.Compression.ZipFile]::OpenRead($Archive)
+  try{
+   $items=@($zip.Entries | Where-Object FullName -ieq 'winmm.dll')
+   if($items.Count -ne 1 -or $items[0].Length -ne 49664){throw 'invalid entry'}
+   $reader=[IO.BinaryReader]::new($items[0].Open())
+   try{$data=$reader.ReadBytes(49665)}finally{$reader.Dispose()}
+   $sha=[Security.Cryptography.SHA256]::Create()
+   try{$hash=[BitConverter]::ToString($sha.ComputeHash($data)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+   if($hash -cne $script:LoaderHash){throw 'wrong loader'}
+   return ,$data
+  }finally{$zip.Dispose()}
+ }catch{throw '[SS-INSTALL-042] 请选择 Nexus Mods 的 DLL Mod Loader v1.0.1 原始 ZIP。加载器校验未通过，未安装。'}
+}
+function Test-StarSketchOtherMods([string]$Root){
+ $folder=Join-Path $Root 'ssmods'
+ Assert-StarSketchPlainPath $folder
+ if(!(Test-Path -LiteralPath $folder)){return $false}
+ foreach($entry in Get-ChildItem -Force -LiteralPath $folder){
+  if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint){return $true}
+  if($entry.PSIsContainer){
+   foreach($child in Get-ChildItem -Force -LiteralPath $entry.FullName){
+    if(($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $child.Extension -ieq '.dll'){return $true}
+   }
+  }elseif($entry.Extension -ieq '.dll' -and $entry.Name -ine 'StarSketch.dll'){return $true}
+ }
+ return $false
+}
+function Get-StarSketchModeIdentity([string]$Root){
+ $fingerprint=foreach($leaf in @('sinking_star.exe',$script:StateName,'dxgi.dll','winmm.dll',$script:PluginPath,'StarSketch-assets/NotoSerifSC.ttf')){
+  $path=Join-Path $Root $leaf
+  Assert-StarSketchPlainPath $path
+  if(Test-Path -LiteralPath $path){Get-StarSketchHash $path}else{'-'}
+ }
+ return $fingerprint -join '/'
+}
+function Assert-StarSketchModePlan($Plan,[string]$Root,[string]$PackageHash){
+ if($Plan.root -ine $Root -or $Plan.packageHash -cne $PackageHash -or $Plan.identity -cne (Get-StarSketchModeIdentity $Root)){
+  throw '[SS-INSTALL-044] 目录、安装包或游戏文件已变化。请重新检查后确认。'
+ }
+}
+function Invoke-StarSketchModeChange([string]$GameDirectory,[string]$Bundle,[scriptblock]$Confirm,[scriptblock]$PickLoader,[string]$InstallerZip){
+ # Standalone management uses a matching full bundle for switching. Extract
+ # only the existing updater's allowlist. Never execute scripts from the ZIP.
+ if($InstallerZip){
+  $temp=New-StarSketchTransaction ([IO.Path]::GetTempPath().TrimEnd('\'))
+  try{
+   Expand-StarSketchUpdate $InstallerZip $temp
+   foreach($file in $script:ManagerFiles){
+    $relative=if($file -eq 'StarSketch-package.json'){"payload\$file"}else{$file}
+    if((Get-StarSketchHash (Join-Path $Bundle $file)) -ne (Get-StarSketchHash (Join-Path $temp $relative))){
+     throw '[SS-INSTALL-043] 请提供安装时的同一份完整 ZIP，或直接解压新版并打开安装器。'
+    }
+   }
+   return Invoke-StarSketchModeChange $GameDirectory $temp $Confirm $PickLoader
+  }finally{Remove-StarSketchTransaction ([IO.Path]::GetTempPath().TrimEnd('\')) $temp}
+ }
+ $root=Get-StarSketchGameDirectory $GameDirectory
+ $payload=Join-Path $Bundle 'payload'
+ $manifest=Join-Path $payload 'StarSketch-package.json'
+ $packageHash=Get-StarSketchHash $manifest
+ $package=Get-StarSketchPackage $manifest
+ if(!$package.PSObject.Properties['loader_plugin']){throw '[SS-INSTALL-043] 请选择支持 Mod Loader 的完整安装包。'}
+ $identity=Get-StarSketchModeIdentity $root
+ $status=Get-StarSketchStatus $root $package -CheckLoad
+ $activate=$status.installation -ne 'loader'
+ if(!$status.installed -or ($activate -and !$status.runtime_files_present)){throw '[SS-INSTALL-045] 请先安装或修复普通版，从 Steam 试用后再决定是否切换。'}
+ if([version]$status.update_version -gt [version]$package.version){throw '[SS-INSTALL-045] 当前安装比此包新，请使用相同或更新版本的完整包。'}
+ $plan=[pscustomobject]@{root=$root;identity=$identity;packageHash=$packageHash;activate=$activate;loaderBytes=$null}
+ $cancel=[pscustomobject]@{message='已取消切换，未修改游戏文件。';cancelled=$true}
+ $nl=[Environment]::NewLine
+ if($activate){
+  $why=if($status.compatibility_target){'检测到 SS-LOAD-003，游戏只加载了系统 DXGI。'}else{'没有检测到 SS-LOAD-003。普通版可用时，请选「否」继续使用普通版。'}
+  if((& $Confirm '1/3 · 确认普通版故障' "$why$nl${nl}你是否已安装普通版，从 Steam 启动过游戏，并确认草稿纸无法正常使用？") -ne $true){return $cancel}
+  if((& $Confirm '2/3 · 确认仍无法使用' "请先保存进度并完全退出游戏。$nl${nl}确认已核对目录、重启游戏后普通版仍然有问题，并愿意改用第三方 Mod Loader 吗？$nl$root$nl${nl}加载器会在启动时加载 ssmods 中的插件，只应使用可信来源的文件。") -ne $true){return $cancel}
+  Assert-StarSketchStopped
+  $loader=Get-StarSketchTarget $root 'winmm.dll'
+  if(Test-Path -LiteralPath $loader){
+   if((Get-StarSketchHash $loader) -ne $script:LoaderHash){throw '[SS-INSTALL-042] 当前 winmm.dll 来自其他软件或版本，不能覆盖。'}
+   $action='复用已有的 winmm.dll，卸载时保留它。'
+  }else{
+   if(Test-StarSketchOtherMods $root){throw '[SS-INSTALL-046] ssmods 中已有其他插件或链接。为避免启用未知插件，请先自行检查。'}
+   $archive=& $PickLoader
+   if(!$archive){return $cancel}
+   $plan.loaderBytes=Read-StarSketchLoaderZip $archive
+   $action='安装已校验的社区加载器 winmm.dll。'
+  }
+  if((& $Confirm '3/3 · 删除普通版并启用兼容版' "游戏目录$nl$root$nl${nl}删除普通版 dxgi.dll，安装 ssmods\StarSketch.dll。$nl$action${nl}共用资源和管理器更新至 $($package.version)，保留存档和偏好。以后可恢复普通版。$nl${nl}确认切换吗？") -ne $true){return $cancel}
+ }else{
+  if((& $Confirm '恢复普通版' "请保存并退出游戏。$nl$root$nl${nl}将移除兼容插件，安装本包的普通版 dxgi.dll。已有或其他 Mod 在用的加载器会保留。确认恢复吗？") -ne $true){return $cancel}
+ }
+ Invoke-StarSketchInstall $root $payload $Bundle $plan
+}
 function Install-StarSketch([string]$GameDirectory,[string]$PayloadDirectory,[string]$ManagerDirectory){
+ Invoke-StarSketchInstall $GameDirectory $PayloadDirectory $ManagerDirectory
+}
+function Invoke-StarSketchInstall([string]$GameDirectory,[string]$PayloadDirectory,[string]$ManagerDirectory,$SwitchPlan=$null){
  $root=Get-StarSketchGameDirectory $GameDirectory
  Assert-StarSketchStopped
  $statePath=Get-StarSketchTarget $root $script:StateName
@@ -514,6 +688,15 @@ function Install-StarSketch([string]$GameDirectory,[string]$PayloadDirectory,[st
  $package=Get-StarSketchPackage (Join-Path $PayloadDirectory 'StarSketch-package.json')
  $state=Read-StarSketchState $root $package
  if(!$state){$state=Get-StarSketchLegacyState $root $package}
+ $wasLoader=$state -and $state.schema -eq 2
+ $useLoader=$wasLoader
+ if(!$wasLoader){Assert-StarSketchNoLoaderConflict $root}
+ if($SwitchPlan){
+  Assert-StarSketchModePlan $SwitchPlan $root (Get-StarSketchHash (Join-Path $PayloadDirectory 'StarSketch-package.json'))
+  $useLoader=$SwitchPlan.activate
+  if(!$state -or $useLoader -eq $wasLoader){throw '[SS-INSTALL-044] 安装状态已变化，请重新确认。'}
+ }
+ if($wasLoader -and (Test-Path -LiteralPath (Join-Path $root 'dxgi.dll'))){throw '[SS-INSTALL-041] 存在额外的 dxgi.dll，已停止以免覆盖其他文件。'}
  # Compare against both the receipt and the verified destination below. A
  # cancelled upgrade can leave exact new files beside the previous receipt.
  $registeredHashes=@{}
@@ -529,7 +712,30 @@ function Install-StarSketch([string]$GameDirectory,[string]$PayloadDirectory,[st
   $source=Join-Path $PayloadDirectory $item.path
   Assert-StarSketchPlainPath $source
   if(!(Test-Path -LiteralPath $source -PathType Leaf) -or (Get-StarSketchHash $source) -ne $item.sha256){throw "[SS-INSTALL-026] 安装包文件缺失或损坏，请重新完整解压：$($item.path)"}
+  if($useLoader -and $item.path -eq 'dxgi.dll'){continue}
   $plan.Add([pscustomobject]@{path=$script:PayloadMap[$item.path];source=$source;sha256=$item.sha256})
+ }
+ $retire=@()
+ $keepLoader=$false
+ if($useLoader){
+  if(!$package.PSObject.Properties['loader_plugin']){throw '[SS-INSTALL-043] 此包不支持兼容版，已保留原安装。'}
+  $loaderPath=Get-StarSketchTarget $root 'winmm.dll'
+  Assert-StarSketchPlainPath (Join-Path $root 'ssloader.log')
+  $loaderPresent=Test-Path -LiteralPath $loaderPath
+  if($loaderPresent -and (Get-StarSketchHash $loaderPath) -ne $script:LoaderHash){throw '[SS-INSTALL-042] 检测到不同的 winmm.dll，不会覆盖。'}
+  if(!$wasLoader){$retire=@('dxgi.dll')}
+  $plan.Add([pscustomobject]@{path=$script:PluginPath;bytes=(Get-StarSketchPluginBytes $package);sha256=$package.loader_plugin.sha256})
+  if(!$loaderPresent){
+   if(!$SwitchPlan -or !$SwitchPlan.loaderBytes){throw '[SS-INSTALL-042] 缺少加载器，请恢复普通版后重新选择社区 ZIP。'}
+   if(Test-StarSketchOtherMods $root){throw '[SS-INSTALL-046] 发现其他插件或链接，已停止。'}
+   $plan.Add([pscustomobject]@{path='winmm.dll';bytes=$SwitchPlan.loaderBytes;sha256=$script:LoaderHash})
+  }elseif($registeredHashes.ContainsKey('winmm.dll')){
+   $plan.Add([pscustomobject]@{path='winmm.dll';source=$loaderPath;sha256=$script:LoaderHash})
+  }
+ }elseif($wasLoader){
+  $keepLoader=!$registeredHashes.ContainsKey('winmm.dll') -or (Test-StarSketchOtherMods $root)
+  $retire=@($script:PluginPath)
+  if(!$keepLoader){$retire+='winmm.dll'}
  }
  foreach($name in $script:ManagerFiles){
   $source=if($name -eq 'StarSketch-package.json'){Join-Path $PayloadDirectory $name}else{Join-Path $ManagerDirectory $name}
@@ -557,16 +763,32 @@ function Install-StarSketch([string]$GameDirectory,[string]$PayloadDirectory,[st
   foreach($item in $plan){
    $staged=Join-Path $txn ('new-'+$number)
    if($item.previousHash -ne $item.sha256){
-    [IO.File]::Copy($item.source,$staged)
+    if($item.PSObject.Properties['bytes']){[IO.File]::WriteAllBytes($staged,$item.bytes)}
+    else{[IO.File]::Copy($item.source,$staged)}
     if((Get-StarSketchHash $staged) -ne $item.sha256){throw '[SS-INSTALL-029] 暂存文件校验失败。'}
    }
    $jobs.Add([pscustomobject]@{path=$item.path;staged=$staged;sha256=$item.sha256;previousHash=$item.previousHash});$number++
   }
   $record=[ordered]@{product=$script:Product;schema=1;version=$package.version;files=@($plan | ForEach-Object{[ordered]@{path=$_.path;sha256=$_.sha256}})}
+  if($useLoader){$record.schema=2;$record.mode='loader'}
   $stateStage=Join-Path $txn 'new-state'
   [IO.File]::WriteAllText($stateStage,($record | ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
   $jobs.Add([pscustomobject]@{path=$script:StateName;staged=$stateStage;sha256=(Get-StarSketchHash $stateStage);previousHash=$originalStateHash})
   Assert-StarSketchStopped
+  if($SwitchPlan){Assert-StarSketchModePlan $SwitchPlan $root (Get-StarSketchHash (Join-Path $PayloadDirectory 'StarSketch-package.json'))}
+  if($useLoader -and !$loaderPresent -and (Test-StarSketchOtherMods $root)){throw '[SS-INSTALL-046] 其他插件发生变化。'}
+  foreach($name in $retire){
+   $target=Get-StarSketchTarget $root $name
+   if(!(Test-Path -LiteralPath $target)){
+    if($name -eq 'dxgi.dll'){throw '[SS-INSTALL-030] 普通版在操作期间发生变化。'}
+    continue
+   }
+   if((Get-StarSketchHash $target) -ne $registeredHashes[$name]){throw "[SS-INSTALL-030] 即将移除的文件已变化 $name"}
+   if($name -eq 'winmm.dll' -and (Test-StarSketchOtherMods $root)){throw '[SS-INSTALL-046] 已有其他插件使用加载器。'}
+   $saved=Join-Path $txn ('retired-'+$changes.Count)
+   Move-StarSketchFile $target $saved
+   $changes.Add([pscustomobject]@{target=$target;backup=$saved;acceptedHashes=@($registeredHashes[$name])})
+  }
   foreach($job in $jobs){
    $target=Ensure-StarSketchParent $root $job.path $created
    $currentHash=if(Test-Path -LiteralPath $target){Get-StarSketchHash $target}else{$null}
@@ -577,6 +799,9 @@ function Install-StarSketch([string]$GameDirectory,[string]$PayloadDirectory,[st
    $changes.Add([pscustomobject]@{target=$target;backup=$backup;acceptedHashes=@($job.sha256,$job.previousHash)})
    Commit-StarSketchFile $job.staged $target
   }
+  if($useLoader){
+   if((Test-Path -LiteralPath (Join-Path $root 'dxgi.dll')) -or (Get-StarSketchHash $loaderPath) -ne $script:LoaderHash){throw '[SS-INSTALL-041] 入口检查失败，已取消切换。'}
+  }elseif($wasLoader -and (Test-Path -LiteralPath (Join-Path $root $script:PluginPath))){throw '[SS-INSTALL-041] 兼容版入口仍然存在。'}
   foreach($job in $jobs){
    $target=Get-StarSketchTarget $root $job.path
    if(!(Test-Path -LiteralPath $target -PathType Leaf) -or (Get-StarSketchHash $target) -ne $job.sha256){
@@ -595,6 +820,13 @@ function Install-StarSketch([string]$GameDirectory,[string]$PayloadDirectory,[st
   if($restore.Count){throw "[SS-INSTALL-031] 安装未完成，部分文件无法还原。备份已保留在 $txn。请退出游戏后检查。原错误：$failure"}
   throw "[SS-INSTALL-032] 安装未完成，已还原本次改动。原因：$failure"
  }finally{if(!$keep){try{Remove-StarSketchTransaction $root $txn}catch{Write-Warning "[SS-INSTALL-036] 临时备份保留在 $txn。原因：$($_.Exception.Message)"}}}
+ if($useLoader){
+  return [pscustomobject]@{version=$package.version;root=$root;installation='loader';message="StarSketch $($package.version) 兼容版已安装并校验，普通版 dxgi.dll 已移除。请从 Steam 启动，查看「草稿纸 · ML」，按 E 打开。"}
+ }
+ if($wasLoader){
+  $note=if($keepLoader){'已保留外部或共享加载器。'}else{''}
+  return [pscustomobject]@{version=$package.version;root=$root;installation='managed';message="已恢复 StarSketch $($package.version) 普通版，兼容插件已移除。$note"}
+ }
  return [pscustomobject]@{version=$package.version;root=$root;message="StarSketch $($package.version) 的文件已安装并通过校验。照常启动游戏，按 E 打开草稿纸。`r`n若左下角没有提示，请保持游戏运行，在这里点击「检查目录」查看加载状态。`r`n以后可从游戏目录的 StarSketch-Manager 文件夹打开管理工具。"}
 }
 function Uninstall-StarSketch([string]$GameDirectory,$Package){
@@ -612,6 +844,10 @@ function Uninstall-StarSketch([string]$GameDirectory,$Package){
  try{
   Assert-StarSketchStopped
   $paths=@($state.files)
+  if($state.schema -eq 2 -and (Test-StarSketchOtherMods $root)){
+   $paths=@($paths | Where-Object path -ne 'winmm.dll')
+   Write-Warning 'ssmods 中还有其他内容，已保留共享加载器。'
+  }
   if($originalStateHash){$paths+= [pscustomobject]@{path=$script:StateName;sha256=$originalStateHash}}
   foreach($item in $paths){
    $target=Get-StarSketchTarget $root $item.path
@@ -803,8 +1039,9 @@ function Install-StarSketchUpdate([string]$GameDirectory,$Update){
   $state=Read-StarSketchState $root $package
   if($state -and [version]$state.version -ge [version]$package.version){Assert-StarSketchOwnedFiles $root $state;return [pscustomobject]@{version=$state.version;root=$root;message="当前已安装 $($state.version)，无需覆盖。"}}
   $result=Install-StarSketch $root $payload $bundle
+  if($result.PSObject.Properties['installation'] -and $result.installation -eq 'loader'){return $result}
   return [pscustomobject]@{version=$result.version;root=$root;message="已更新到 StarSketch $($result.version)。照常启动游戏，按 E 打开草稿纸。`r`n若左下角没有提示，请保持游戏运行，在这里点击「检查目录」查看加载状态。`r`n管理入口已同步更新，下次可从游戏目录 StarSketch-Manager 打开。"}
  }catch{if($_.Exception.Message -match '^\[SS-'){throw};throw "[SS-UPDATE-009] 更新未完成。原因：$($_.Exception.Message)"}
  finally{try{Remove-StarSketchTransaction $root $stage}catch{Write-Warning "[SS-UPDATE-012] 下载临时目录保留在 $stage。原因：$($_.Exception.Message)"}}
 }
-Export-ModuleMember -Function Get-StarSketchPackage,Get-StarSketchStatus,Find-StarSketchRunningGame,Get-StarSketchCompatibilityBundle,Start-StarSketchCompatibility,Install-StarSketch,Uninstall-StarSketch,Format-StarSketchError,Get-StarSketchUpdate,Install-StarSketchUpdate
+Export-ModuleMember -Function Invoke-StarSketchModeChange,Get-StarSketchPackage,Get-StarSketchStatus,Find-StarSketchRunningGame,Get-StarSketchCompatibilityBundle,Start-StarSketchCompatibility,Install-StarSketch,Uninstall-StarSketch,Format-StarSketchError,Get-StarSketchUpdate,Install-StarSketchUpdate

@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.4',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath)
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.4',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath,[string]$LoaderBinaryPath)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 if(!$OutputDirectory){$OutputDirectory=Join-Path $root 'dist'}
@@ -72,6 +72,20 @@ $known=@(($known+'419dd695679bcd0a195e824c84d736eea216fc0da52b8165460b32ee30e39a
 # These path-specific hashes come from verified older installers and identify remnants without a receipt.
 $knownRepairFiles=Get-Content -LiteralPath (Join-Path $root 'installer\known-repair-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $package=[ordered]@{product='StarSketch';schema=1;version=$Version;known_dll_sha256=@($known);game_exe_sha256=$runtime.game_exe_sha256;files=$files;known_repair_files=$knownRepairFiles}
+# Keep the outer ZIP layout compatible with the 0.1.2+ updater. Only our
+# plugin is stored as data. The community loader is supplied by the player.
+if(!$LoaderBinaryPath){$LoaderBinaryPath=Join-Path $root 'build\StarSketch.dll'}
+if(!(Test-Path -LiteralPath $LoaderBinaryPath -PathType Leaf)){throw 'Build the matching StarSketch.dll with ./build.ps1 -LoaderTrial first.'}
+$plugin=[IO.File]::ReadAllBytes($LoaderBinaryPath)
+$hash=(Get-FileHash -LiteralPath $LoaderBinaryPath).Hash.ToLowerInvariant()
+if($plugin.Length -lt 1MB -or $plugin.Length -gt 8MB -or ![Text.Encoding]::ASCII.GetString($plugin).Contains('StarSketch ML trial 1 | ssloader | CreateDXGIFactory2')){throw 'Not a StarSketch loader build.'}
+$buffer=[IO.MemoryStream]::new()
+try{
+ $gzip=[IO.Compression.GZipStream]::new($buffer,[IO.Compression.CompressionMode]::Compress,$true)
+ try{$gzip.Write($plugin,0,$plugin.Length)}finally{$gzip.Dispose()}
+ $package.loader_plugin=[ordered]@{sha256=$hash;size=$plugin.Length;gzip_base64=[Convert]::ToBase64String($buffer.ToArray())}
+ $package.known_loader_plugins=@('4fcf4133a7efbb2995ec93c2e946baf553af7efd9fd0456dc8fca86768e1f2c1',$hash | Sort-Object -Unique)
+}finally{$buffer.Dispose()}
 $archiveStem='StarSketch-'+$Version+'-installer'
 if($CompatibilityBinaryPath){
  if(!(Test-Path -LiteralPath $CompatibilityBinaryPath -PathType Leaf)){throw 'Compatibility executable missing. Run ./build-compatibility.ps1 first.'}

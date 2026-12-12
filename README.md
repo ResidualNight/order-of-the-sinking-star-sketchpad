@@ -33,6 +33,8 @@ An in-game sketchpad for **[Order of the Sinking Star](https://store.steampowere
 
 如果左下角没有提示，请让游戏停在主菜单，点击安装器的「定位运行中的游戏」。出现 `SS-LOAD-003` 时，点击「复制诊断信息」反馈给作者。没有日志也可以复制。
 
+在带有「普通版无法使用？」按钮的安装器中，普通版重启后仍有问题时，可从此入口切换。检测到 `SS-LOAD-003` 时入口改为「切换到兼容版…」。请退出游戏，按三次提示分别确认。需要另行下载 [DLL Mod Loader v1.0.1](https://www.nexusmods.com/orderofthesinkingstar/mods/3?tab=files) 的原 ZIP，已有匹配加载器时直接复用。切换会删除普通版 `dxgi.dll`，安装兼容插件。点「检查目录」后可选「恢复普通版」。
+
 安装器打开时自动从本项目 GitHub Release 检查新版，也可点击“检查插件更新”。发现新版会询问是否更新；选择“是”后自动下载、校验并更新，选择“否”不改动安装。测试版更新也会被识别，版本相同或更旧时不覆盖。
 
 无法在线更新时，可点击窗口下方“打开 GitHub 发布页手动下载”，下载新版完整安装 ZIP 后按上述步骤更新。联网失败不影响本包的“安装 / 更新”和卸载。
@@ -136,6 +138,7 @@ Shift+G 打开“临时选择相机”：切换候选预览，可翻转或调整
 .\build.ps1
 .\package.ps1
 # 可选：从上一步的玩家 ZIP 生成图形安装包
+.\build.ps1 -LoaderTrial
 .\package-installer.ps1
 # 安装器回归：仅操作 work/ 内的隔离目录
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\installer_tests.ps1

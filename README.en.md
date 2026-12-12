@@ -35,6 +35,8 @@ Opening the sketchpad while holding WASD or an arrow key stops movement. After c
 
 If the prompt is missing, leave the game at the main menu and click **定位运行中的游戏** (Locate running game) in the installer. If you see `SS-LOAD-003`, click **复制诊断信息** (Copy diagnostics) to share the report with the author, even if there is no log file.
 
+If the ordinary version still fails after restarting the game, use **普通版无法使用？** in installers that offer this button. For `SS-LOAD-003`, the same button reads **切换到兼容版…**. Close the game and review all three confirmations. Select the original [DLL Mod Loader v1.0.1 ZIP](https://www.nexusmods.com/orderofthesinkingstar/mods/3?tab=files) when requested. The installer reuses a matching loader if present, removes the ordinary `dxgi.dll` and installs the compatible plugin. Choose **检查目录** and **恢复普通版** to switch back.
+
 The installer automatically checks this project's GitHub releases when opened. You can also click **检查插件更新** (Check for plugin updates). When a newer version is found, it asks whether to update. Choosing Yes downloads, verifies, and installs the update; choosing No leaves the installation unchanged. Test releases are included. The online updater does not install the same version or downgrade.
 
 If online updating fails, use the link at the bottom of the installer to open the GitHub releases page, download the latest complete installer ZIP, and follow the steps above. Network failures do not prevent installing or uninstalling with an already downloaded package.
@@ -138,6 +140,7 @@ You need Windows x64, PowerShell 5.1+, and a network connection for the initial 
 .\build.ps1
 .\package.ps1
 # Optional: wrap the player ZIP from the previous step in the graphical installer
+.\build.ps1 -LoaderTrial
 .\package-installer.ps1
 # Installer regressions: operate only on isolated fixtures under work/
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\installer_tests.ps1

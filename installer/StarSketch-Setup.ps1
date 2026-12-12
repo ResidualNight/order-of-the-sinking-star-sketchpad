@@ -9,6 +9,7 @@ try{
  $payload=Join-Path $PSScriptRoot 'payload'
  $packagePath=Join-Path $payload 'StarSketch-package.json'
  $script:hasPayload=Test-Path -LiteralPath $packagePath
+ $script:bundleRoot=$PSScriptRoot
  if(!$script:hasPayload){$packagePath=Join-Path $PSScriptRoot 'StarSketch-package.json'}
  $script:package=Get-StarSketchPackage $packagePath
  $script:hasCompatibility=$script:hasPayload -and [bool](Get-StarSketchCompatibilityBundle $PSScriptRoot)
@@ -18,7 +19,7 @@ try{
  $bg=[Drawing.Color]::FromArgb(16,24,37);$panelColor=[Drawing.Color]::FromArgb(24,35,51);$gold=[Drawing.Color]::FromArgb(230,195,115);$textColor=[Drawing.Color]::FromArgb(234,232,222)
  $form=[Windows.Forms.Form]::new();$form.Text='沉星草稿 · 安装、更新与卸载';$form.StartPosition='CenterScreen';$form.ClientSize=[Drawing.Size]::new(900,624);$form.MinimumSize=[Drawing.Size]::new(840,594);$form.BackColor=$bg;$form.ForeColor=$textColor;$form.Font=[Drawing.Font]::new('Microsoft YaHei UI',10);$form.AutoScaleMode='Dpi'
  $layout=[Windows.Forms.TableLayoutPanel]::new();$layout.Dock='Fill';$layout.Padding=[Windows.Forms.Padding]::new(28);$layout.ColumnCount=1;$layout.RowCount=9
- foreach($h in @(54,40,32,46,55,70,0,34,40)){$row=[Windows.Forms.RowStyle]::new();if($h){$row.SizeType='Absolute';$row.Height=$h}else{$row.SizeType='Percent';$row.Height=100};$layout.RowStyles.Add($row) | Out-Null}
+ foreach($h in @(54,40,32,46,55,70,0,50,40)){$row=[Windows.Forms.RowStyle]::new();if($h){$row.SizeType='Absolute';$row.Height=$h}else{$row.SizeType='Percent';$row.Height=100};$layout.RowStyles.Add($row) | Out-Null}
  $form.Controls.Add($layout)
  function Add-Label([string]$Value,[int]$Row){$label=[Windows.Forms.Label]::new();$label.Text=$Value;$label.Dock='Fill';$label.TextAlign='MiddleLeft';$layout.Controls.Add($label,0,$Row);return $label}
  $title=Add-Label '沉星草稿  StarSketch' 0;$title.Font=[Drawing.Font]::new('Microsoft YaHei UI',22,[Drawing.FontStyle]::Bold);$title.ForeColor=$gold
@@ -37,20 +38,41 @@ try{
  [void]$help.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Percent,100))
  [void]$help.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::AutoSize))
  [void]$help.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::AutoSize))
- $defaultHelp='保存进度并退出游戏后，可以安装、更新或卸载。游戏运行时，可以在「检查目录」里查看加载状态。'
+ $defaultHelp='首次安装默认使用普通版。启动后没有草稿纸提示？先点「检查目录」，重启游戏仍无法使用时，再点下方「普通版无法使用？」。'
  $description=[Windows.Forms.Label]::new();$description.Dock='Fill';$description.TextAlign='MiddleLeft';$description.Text=$defaultHelp;$description.ForeColor=[Drawing.Color]::FromArgb(180,187,194);$help.Controls.Add($description,0,0)
  $copyReport=New-Action '复制诊断信息' 155;$copyReport.Anchor=[Windows.Forms.AnchorStyles]::Right;$copyReport.Visible=$false;$copyReport.Enabled=$false;$help.Controls.Add($copyReport,1,0)
  $compatibility=New-Action '启动兼容模式' 155;$compatibility.Anchor=[Windows.Forms.AnchorStyles]::Right;$compatibility.Visible=$false;$help.Controls.Add($compatibility,2,0);$layout.Controls.Add($help,0,5)
  $status=[Windows.Forms.TextBox]::new();$status.Multiline=$true;$status.ReadOnly=$true;$status.ScrollBars='Vertical';$status.Dock='Fill';$status.BackColor=$panelColor;$status.ForeColor=$textColor;$status.BorderStyle='FixedSingle';$status.AccessibleName='操作结果';$status.Text='请选择游戏文件夹并点击「检查目录」。游戏运行时，这里也能查看草稿纸的加载状态。';$layout.Controls.Add($status,0,6)
  $script:releasesUrl='https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases'
- $github=[Windows.Forms.LinkLabel]::new();$github.Text='无法自动更新？打开 GitHub 发布页手动下载';$github.Dock='Fill';$github.TextAlign='MiddleLeft';$github.LinkColor=$gold;$github.ActiveLinkColor=$textColor;$github.VisitedLinkColor=$gold;$github.LinkBehavior='HoverUnderline';$github.AccessibleName='GitHub 发布页，手动下载安装包';$layout.Controls.Add($github,0,7)
+ $github=[Windows.Forms.LinkLabel]::new();$github.Text='无法自动更新？打开 GitHub 发布页手动下载';$github.Dock='Fill';$github.TextAlign='MiddleLeft';$github.LinkColor=$gold;$github.ActiveLinkColor=$textColor;$github.VisitedLinkColor=$gold;$github.LinkBehavior='HoverUnderline';$github.AccessibleName='GitHub 发布页，手动下载安装包';$tools=[Windows.Forms.TableLayoutPanel]::new();$tools.ColumnCount=3;$tools.Dock='Fill'
+ [void]$tools.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::Percent,100))
+ [void]$tools.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::AutoSize))
+ [void]$tools.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new([Windows.Forms.SizeType]::AutoSize))
+ $tools.Controls.Add($github,0,0);$layout.Controls.Add($tools,0,7)
+ $hasLoader=[bool]$script:package.PSObject.Properties['loader_plugin']
+ $loaderLink=[Windows.Forms.LinkLabel]::new();$loaderLink.Text='下载 Mod Loader';$loaderLink.LinkColor=$gold;$loaderLink.VisitedLinkColor=$gold;$loaderLink.AutoSize=$true;$loaderLink.Anchor='Right';$loaderLink.Margin=[Windows.Forms.Padding]::new(4,0,20,0);$loaderLink.Visible=$hasLoader
+ $mode=New-Action '普通版无法使用？' 195;$mode.Anchor='Right';$mode.Visible=$hasLoader
+ $tools.Controls.Add($loaderLink,1,0);$tools.Controls.Add($mode,2,0)
+ function Set-ModeLabel($Result){
+  $mode.Text='普通版无法使用？'
+  if($Result -and $Result.PSObject.Properties['installation'] -and $Result.installation -eq 'loader'){$description.Text='已启用 Mod Loader 兼容版。安装和更新会保留当前模式，退出游戏后可以恢复普通版。'}
+  if($Result -and $Result.PSObject.Properties['installation'] -and $Result.installation -eq 'loader'){$mode.Text='恢复普通版'}
+  elseif($Result -and $Result.PSObject.Properties['compatibility_target'] -and $Result.compatibility_target){$mode.Text='切换到兼容版…'}
+ }
+ function Select-InstallZip([string]$Title){
+  $pickerDialog=[Windows.Forms.OpenFileDialog]::new()
+  try{
+   $pickerDialog.Title=$Title;$pickerDialog.Filter='ZIP 压缩包 (*.zip)|*.zip';$pickerDialog.CheckFileExists=$true
+   if($pickerDialog.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){return $pickerDialog.FileName}
+  }finally{$pickerDialog.Dispose()}
+ }
  $footer=Add-Label '安装后可从游戏目录 StarSketch-Manager 再次打开；删除原下载包后仍可在线更新和卸载。' 8;$footer.Font=[Drawing.Font]::new('Microsoft YaHei UI',9);$footer.ForeColor=[Drawing.Color]::FromArgb(153,164,178)
  foreach($b in @($browse,$locate)){$b.FlatStyle='Flat';$b.FlatAppearance.BorderColor=$gold;$b.ForeColor=$gold;$b.BackColor=$panelColor}
  if(!$script:hasPayload){$install.Enabled=$false;$subtitle.Text+=' · 已安装管理';$status.Text='可检查目录和加载状态、检查插件更新或卸载，无需原安装包。'}
  $script:busy=$false;$script:worker=$null
  $timer=[Windows.Forms.Timer]::new();$timer.Interval=150
  function Set-Busy([bool]$Busy){
-  $script:busy=$Busy;$form.UseWaitCursor=$Busy;$pathBox.Enabled=!$Busy
+  $script:busy=$Busy;$mode.Enabled=!$Busy;$loaderLink.Enabled=!$Busy;$form.UseWaitCursor=$Busy;$pathBox.Enabled=!$Busy
   foreach($b in @($uninstall,$browse,$locate,$inspect,$update)){$b.Enabled=!$Busy};$install.Enabled=!$Busy -and $script:hasPayload
   $compatibility.Enabled=!$Busy -and $null -ne $script:compatibilityTarget
   $copyReport.Enabled=!$Busy -and [bool]$script:loadReport
@@ -78,9 +100,11 @@ try{
   try{
    $result=Invoke-Command -ScriptBlock $Action -WarningVariable warnings
    $status.Text=$result.message
+   if(!$result.PSObject.Properties['cancelled']){Set-ModeLabel $result}
    if($LoadCheck -and $result.load_report){$status.Text=$result.load_report;Set-LoadReport $result.load_report}
    if($LoadCheck -and $result.compatibility_target){
     Set-CompatibilityTarget $result.compatibility_target
+    if($hasLoader){$description.Text='已检测到 SS-LOAD-003。普通版重启后仍不可用，可点下方「切换到兼容版…」。'}
     if($script:hasCompatibility){$status.AppendText("`r`n可选择启动独立兼容窗口。使用游戏的窗口化或无边框模式。")}
    }
    $status.ForeColor=if($result.message -match '\[SS-LOAD-\d{3}\]'){[Drawing.Color]::FromArgb(255,210,141)}else{[Drawing.Color]::FromArgb(150,222,172)}
@@ -112,7 +136,7 @@ try{
   if($script:busy){return}
   try{
    $current=$script:package.version
-   if(![string]::IsNullOrWhiteSpace($pathBox.Text)){$local=Get-StarSketchStatus $pathBox.Text $script:package;if($local.installed){if($local.version -eq 'manual'){$current=$local.update_version}else{$current=$local.version}}}
+   if(![string]::IsNullOrWhiteSpace($pathBox.Text)){$local=Get-StarSketchStatus $pathBox.Text $script:package;Set-ModeLabel $local;if($local.installed){if($local.version -eq 'manual'){$current=$local.update_version}else{$current=$local.version}}}
    Start-OnlineWork 'check' $current $null
   }catch{Show-Failure $_.Exception}
  }
@@ -136,7 +160,9 @@ try{
   if($failure){Show-Failure $failure -Online;if($warnings.Count){$status.AppendText("`r`n"+($warnings -join "`r`n"))};return}
   if($kind -eq 'check'){Confirm-Update $result;return}
   try{
+   $script:bundleRoot=Join-Path $directory 'StarSketch-Manager'
    $script:package=Get-StarSketchPackage (Join-Path $directory 'StarSketch-Manager\StarSketch-package.json');$script:hasPayload=$false;$script:hasCompatibility=$false;$install.Enabled=$false
+   Set-ModeLabel $result
    $subtitle.Text="《沉星之序》游戏内草稿纸 · $($script:package.version) · 已安装管理"
    $status.Text=$result.message;if($warnings.Count){$status.AppendText("`r`n"+($warnings -join "`r`n"))};$status.ForeColor=[Drawing.Color]::FromArgb(150,222,172)
   }catch{Show-Failure $_.Exception}
@@ -146,11 +172,12 @@ try{
   Run-Action {
    $pathBox.Text=Find-StarSketchRunningGame
    $local=Get-StarSketchStatus $pathBox.Text $script:package -CheckLoad
-   if(!$local.runtime_files_present){$local.message+="`r`n已选中正在运行的游戏目录。保存并退出游戏后，用完整安装包点击「安装 / 更新」。"}
+   if(!$local.runtime_files_present -and $local.installation -ne 'loader'){$local.message+="`r`n已选中正在运行的游戏目录。保存并退出游戏后，用完整安装包点击「安装 / 更新」。"}
    $local
   } -LoadCheck
  })
  $pathBox.Add_TextChanged({
+  Set-ModeLabel $null
   if($script:loadReport){$status.Text='游戏目录已变更，请点击「检查目录」。';$status.ForeColor=$textColor}
   Set-CompatibilityTarget $null;Set-LoadReport ''
  })
@@ -169,6 +196,35 @@ try{
   if($script:busy -or !$script:compatibilityTarget){return}
   $target=$script:compatibilityTarget
   Run-Action {Start-StarSketchCompatibility $pathBox.Text $script:package $PSScriptRoot $target}
+ })
+ $loaderUrl='https://www.nexusmods.com/orderofthesinkingstar/mods/3?tab=files'
+ $loaderLink.Add_LinkClicked({
+  try{$start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$loaderUrl;$start.UseShellExecute=$true;[void][Diagnostics.Process]::Start($start)}
+  catch{$status.Text="请用浏览器打开 $loaderUrl 下载 DLL Mod Loader v1.0.1，保留 ZIP 无需解压。"}
+ })
+ $mode.Add_Click({
+  if($script:busy){return}
+  if([string]::IsNullOrWhiteSpace($pathBox.Text) -and !(Pick-GameDirectory)){return}
+  $selected=$pathBox.Text
+  $bundlePath=$script:bundleRoot
+  $zipPath=''
+  if(!$script:hasPayload){
+   $zipPath=Select-InstallZip '请选择安装时的完整 StarSketch 安装器 ZIP（非社区加载器）'
+   if(!$zipPath){return}
+  }
+  $ask={
+   param($Heading,$Question)
+   $form.UseWaitCursor=$false
+   try{
+    return [Windows.Forms.MessageBox]::Show($form,$Question,$Heading,[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning,[Windows.Forms.MessageBoxDefaultButton]::Button2) -eq [Windows.Forms.DialogResult]::Yes
+   }finally{$form.UseWaitCursor=$true}
+  }
+  $pick={
+   $form.UseWaitCursor=$false
+   try{Select-InstallZip '请选择 DLL Mod Loader v1.0.1 原始 ZIP（可取消，点「下载 Mod Loader」获取）'}
+   finally{$form.UseWaitCursor=$true}
+  }
+  Run-Action {Invoke-StarSketchModeChange $selected $bundlePath $ask $pick $zipPath}
  })
  $install.Add_Click({Run-Action {Install-StarSketch -GameDirectory $pathBox.Text -PayloadDirectory $payload -ManagerDirectory $PSScriptRoot}})
  $uninstall.Add_Click({Run-Action {Uninstall-StarSketch -GameDirectory $pathBox.Text -Package $script:package}})
