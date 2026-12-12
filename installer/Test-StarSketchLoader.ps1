@@ -7,6 +7,8 @@ $installer=Import-Module (Join-Path $PSScriptRoot 'StarSketch.Installer.psm1') -
 $package=Get-StarSketchPackage (Join-Path $PSScriptRoot 'StarSketch-package.json')
 $probeName='StarSketch.LoaderProbe.dll'
 $probeHash='@PROBE_HASH@'
+# Identify this exact community build; other mods also use the same filename.
+$expectedLoaderHash='6ba0ce7b05d800fd67cdcf3d2187a959e217cbefff445250ab9e988fb93cc7ab'
 $source=Join-Path $PSScriptRoot $probeName
 
 function Get-CheckedHash([string]$Path){
@@ -56,6 +58,7 @@ function Install-TrialProbe($Target){
  $loader=Join-Path $root 'winmm.dll'
  if(!(Test-Path -LiteralPath $loader -PathType Leaf)){throw '缺少社区加载器，请查看验证说明。'}
  $loaderHash=Get-CheckedHash $loader
+ if($loaderHash -cne $expectedLoaderHash){throw 'winmm.dll 与已验证的社区加载器不一致，已停止。不要覆盖其他 Mod。'}
  $path=Get-ProbePath $root
  if(Test-Path -LiteralPath $path){throw '测试插件位置已有文件，不会覆盖。请先检查或清理旧测试。'}
  if((Get-CheckedHash $source) -cne $probeHash){throw '验证包的测试 DLL 校验失败。'}
@@ -151,7 +154,7 @@ function Invoke-LoaderTrial {
  }
  $target=Get-TrialTarget (Find-StarSketchRunningGame)
  Write-Host "确认 SS-LOAD-003。游戏目录 $($target.root)"
- Write-Host '仅测试 Nexus Mods 的 DLL Mod Loader 1.0.0。工具只添加并清理自己的测试 DLL。'
+ Write-Host '仅测试 Nexus Mods 的 DLL Mod Loader 1.0.1。工具只添加并清理自己的测试 DLL。'
  if((Read-Host '同意测试请在游戏仍运行时输入 YES，其他输入取消') -ne 'YES'){return}
  Confirm-TrialTarget $target
  Write-Host '现在请保存并完全退出游戏。请勿覆盖任何现有 winmm.dll。'

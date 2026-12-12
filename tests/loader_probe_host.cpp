@@ -18,8 +18,10 @@ int wmain(int argc, wchar_t** argv) {
     if (!LoadLibraryW(dxgi.c_str())) return 3;
 #ifdef COMMUNITY_LOADER
     // Only the external loader can discover and load the probe in this build.
-    if (wcscmp(argv[1], L"community") != 0) return 7;
-    (void)timeGetTime();
+    if (!normal && wcscmp(argv[1], L"community") != 0) return 7;
+    // Build 26825502 imports timeBeginPeriod. Balance the short request in this process.
+    if (timeBeginPeriod(1) != TIMERR_NOERROR) return 8;
+    if (timeEndPeriod(1) != TIMERR_NOERROR) return 9;
 #else
     HMODULE probe = nullptr;
     if (wcscmp(argv[1], L"probe") == 0) {

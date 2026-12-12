@@ -81,6 +81,11 @@ Assert-Rejected {Install-TrialProbe $target} '缺少社区' 'no loader no instal
 $wrong=$target.PSObject.Copy()
 $wrong.identity='other'
 Assert-Rejected {Install-TrialProbe $wrong} '普通版或游戏' 'changed installation rejected'
+Assert-Rejected {Install-TrialProbe $target} '已验证的社区加载器不一致' 'unrelated winmm preserved'
+Assert-Probe (!(Test-Path -LiteralPath $probePath)) 'unrecognized loader did not create a probe'
+# Accept only the inert file for the synthetic checks. Restore before any external test.
+$realHash=$expectedLoaderHash
+$expectedLoaderHash=Get-CheckedHash $loaderPath
 $trial=Install-TrialProbe $target
 Assert-Probe ($trial.newFolder -and (Get-CheckedHash $probePath) -eq $probeHash) 'copy verified, new folder'
 Assert-Rejected {Install-TrialProbe $target} '已有文件' 'existing probe never overwritten'
@@ -124,6 +129,7 @@ Assert-Probe (!(Test-Path -LiteralPath (Split-Path -Parent $probePath))) 'create
 Assert-Rejected {Remove-TrialProbe $game} '已保留' 'unknown plugin protected'
 Assert-Probe ([IO.File]::ReadAllText($probePath) -eq 'different') 'same-name content preserved'
 Assert-Probe ((Get-OrdinaryDigest $game) -eq $before) '15 owned files, receipt and EXE unchanged'
+$expectedLoaderHash=$realHash
 if($CommunityLoader){
  # Separate directory, never mix synthetic evidence with the real loader.
  $real=Join-Path $WorkRoot 'community'
@@ -131,9 +137,12 @@ if($CommunityLoader){
  $realExe=Join-Path $real 'sinking_star.exe'
  Copy-Item -LiteralPath (Join-Path $WorkRoot 'community-host.exe') -Destination $realExe
  Install-StarSketch $real (Join-Path $ordinary 'payload') $ordinary | Out-Null
+ $digestBefore=Get-OrdinaryDigest $real
  $initial=Start-Fixture $realExe community
  try{$bound=Get-TrialTarget $real;Confirm-TrialTarget $bound}finally{Stop-Fixture $initial}
  Copy-Item -LiteralPath $CommunityLoader -Destination (Join-Path $real 'winmm.dll')
+ $localLoader=Join-Path $real 'winmm.dll'
+ Assert-Probe ((Get-CheckedHash $localLoader) -ceq $expectedLoaderHash) 'community DLL identity before startup'
  $realTrial=Install-TrialProbe $bound
  try{
   $active=Start-Fixture $realExe community
@@ -143,6 +152,16 @@ if($CommunityLoader){
    Assert-Probe $live.passed 'external community loader loads actual plugin in isolated host'
   }finally{Stop-Fixture $active}
  }finally{Remove-TrialProbe $real $realTrial.newFolder}
+ Assert-Probe (!(Test-Path -LiteralPath $realTrial.path)) 'real probe removed after exit'
+ Assert-Probe ((Get-CheckedHash $localLoader) -ceq $expectedLoaderHash) 'community DLL unchanged'
+ $control=Start-Fixture $realExe normal
+ try{
+  $snap=& $installer {param($p) Get-StarSketchDxgiSnapshot $p} $realExe
+  $paths=@($snap.modules | ForEach-Object FileName)
+  Assert-Probe (($localLoader -in $paths) -and ($realTrial.path -notin $paths) -and !(Test-ProbeSignal $control.Id)) 'community loader present, probe inactive after cleanup'
+  Assert-Rejected {Get-TrialTarget $real} 'SS-LOAD-005|游戏已加载草稿纸' 'local DXGI with community loader does not authorize'
+ }finally{Stop-Fixture $control}
+ Assert-Probe ((Get-OrdinaryDigest $real) -eq $digestBefore) 'real loader preserved 15 ordinary files, receipt and host EXE'
 }
 $passed | Set-Content -LiteralPath (Join-Path $WorkRoot 'test-results.txt') -Encoding UTF8
 Write-Host "$($passed.Count) assertions passed. External loader tested: $([bool]$CommunityLoader)"
