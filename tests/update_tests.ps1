@@ -35,6 +35,10 @@ function Archive([string]$Directory,[string]$Variant='normal'){
    if($Variant -eq 'link' -and $name -eq '安装说明.txt'){$entry.ExternalAttributes=-1577123840}
   }
   if($Variant -eq 'traversal'){[void]$zip.CreateEntry('../outside.txt')}
+  if($Variant -eq 'compatibility'){
+   [void]$zip.CreateEntry('StarSketch-Compat.exe')
+   [void]$zip.CreateEntry('StarSketch-Compat.sha256')
+  }
  }finally{$zip.Dispose()}
  return $path
 }
@@ -180,6 +184,10 @@ foreach($variant in @('traversal','duplicate','link')){
 }
 Assert (!(Test-Path -LiteralPath (Join-Path $game 'outside.txt'))) 'no ZIP traversal output'
 $passed.Add('traversal, duplicate ZIP entries and symbolic-link entries rejected')
+$bad=Release (Archive $newBundle 'compatibility');Configure $bad;$badOffer=Get-StarSketchUpdate '0.1.2'
+Failure {Install-StarSketchUpdate $game $badOffer} 'SS-UPDATE-007'
+Assert ((Snapshot $game) -eq $before) 'compatibility archive cannot replace a normal upgrade'
+$passed.Add('ordinary online updater rejects a compatibility bundle even under the ordinary asset name')
 $packagePath=Join-Path $newBundle 'payload\StarSketch-package.json';$savedPackage=[IO.File]::ReadAllText($packagePath)
 $badPackage=$savedPackage | ConvertFrom-Json;$badPackage.version='9.9.9';Put $packagePath ($badPackage | ConvertTo-Json -Depth 6)
 $bad=Release (Archive $newBundle);Configure $bad;$badOffer=Get-StarSketchUpdate '0.1.2';Failure {Install-StarSketchUpdate $game $badOffer} 'SS-UPDATE-008';Put $packagePath $savedPackage
@@ -194,6 +202,11 @@ Failure {Install-StarSketchUpdate $game $offer} 'SS-INSTALL-032'
 & $module {param($body)Set-Item Function:script:Commit-StarSketchFile -Value $body} $original
 Assert ((Snapshot $game) -eq $before) 'partial online update rolls back exactly'
 $passed.Add('online update commit failure restores old files and manifest')
+& $module {
+ $script:CompatibilityCalls=0
+ function script:Get-StarSketchDxgiSnapshot([string]$GameExecutable){$script:CompatibilityCalls++;throw 'online upgrade attempted to inspect compatibility'}
+ function script:Invoke-StarSketchCompatibility([string]$Path,$Target){$script:CompatibilityCalls++;throw 'online upgrade attempted to launch compatibility'}
+}
 Install-StarSketchUpdate $game $offer | Out-Null
 Assert ((Hash (Join-Path $game 'dxgi.dll')) -eq (Hash (Join-Path $newBundle 'payload\dxgi.dll'))) 'new DLL installed'
 $state=Get-Content -LiteralPath (Join-Path $game 'StarSketch-install.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -202,6 +215,8 @@ foreach($item in $state.files){Assert ((Hash (Join-Path $game $item.path)) -eq $
 Assert ([IO.File]::ReadAllText((Join-Path $game 'saves\keep.txt')) -eq 'keep') 'save preserved'
 Assert (@(Get-ChildItem -LiteralPath $game -Force -Filter '.StarSketch-transaction-*').Count -eq 0) 'download and transaction staging cleaned'
 Install-StarSketchUpdate $game $offer | Out-Null
+Assert ((& $module {$script:CompatibilityCalls}) -eq 0) 'ordinary online install and repeated check never inspect or launch compatibility'
+Assert (@(Get-ChildItem -LiteralPath $game -Recurse -File -Filter 'StarSketch-Compat.*').Count -eq 0) 'ordinary online upgrade installs no compatibility files'
 $passed.Add('one-click update installs new version and manager, preserves saves and cleans staging')
 # Match the graphical manager's background runspace and replace its own module.
 $selfGame=Join-Path $run 'self-update-worker';Put (Join-Path $selfGame 'sinking_star.exe') 'MZ-fixture'

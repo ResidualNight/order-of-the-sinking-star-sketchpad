@@ -26,8 +26,8 @@ class Bindings {
  std::array<bool,ImGuiKey_NamedKey_COUNT> consumed{};
  static size_t index(ImGuiKey key){return size_t(key-ImGuiKey_NamedKey_BEGIN);}
  bool sharedPrefix(KeyBinding binding)const{for(auto other:values)if(other.companion!=ImGuiKey_None&&other.mods==binding.mods&&(other.key==binding.key||other.companion==binding.key))return true;return false;}
- void clearInput(){fired.fill(false);pending.fill(false);consumed.fill(false);}
 public:
+ void clearInput(){fired.fill(false);pending.fill(false);consumed.fill(false);}
  Bindings(){reset();}
  void reset(){values={{{ImGuiKey_E},{ImGuiKey_B},{ImGuiKey_A},{ImGuiKey_P},{ImGuiKey_N},{ImGuiKey_G},{ImGuiKey_T},{ImGuiKey_G,ImGuiMod_Shift},{ImGuiKey_C},{ImGuiKey_Z,ImGuiMod_Ctrl},{ImGuiKey_Y,ImGuiMod_Ctrl},{ImGuiKey_MouseRight},{ImGuiKey_C,0,ImGuiKey_N}}};clearInput();}
  KeyBinding get(Action action)const{return values[static_cast<size_t>(action)];}

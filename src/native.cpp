@@ -17,6 +17,7 @@
 #include "controller_probe.hpp"
 #include "controller_runtime.hpp"
 #include "controller_glyphs.hpp"
+#include "input_isolation.hpp"
 #include <atomic>
 #include <mutex>
 #include <map>
@@ -30,9 +31,37 @@ namespace {
 template<class T>struct Com{T*p=nullptr;~Com(){reset();}Com()=default;Com(const Com&)=delete;Com&operator=(const Com&)=delete;Com(Com&&b)noexcept:p(b.p){b.p=nullptr;}Com&operator=(Com&&b)noexcept{reset();p=b.p;b.p=nullptr;return*this;}void reset(){if(p){p->Release();p=nullptr;}}T**put(){reset();return&p;}T*operator->()const{return p;}operator bool()const{return p!=nullptr;}};
 HMODULE ownModule=nullptr,realDxgi=nullptr;std::recursive_mutex renderMutex;std::mutex hookMutex;std::map<void**,void*> originals;
 ULONGLONG lastMouseMessage[3]{};std::atomic<bool> editing{false};HIMC savedImeContext=nullptr;bool imeDetached=false;sketch::App app;sketch::GameGridWorker gameGrid;sketch::FeedbackLauncher feedback;sketch::PreferenceStore preferences;WNDPROC previousWndProc=nullptr;HWND gameWindow=nullptr;
+sketch::GameWindowInput gameWindowInput;
+sketch::ForegroundKeyboard overlayKeyboard;
 std::wstring basePath(){wchar_t buffer[32768];DWORD n=GetModuleFileNameW(ownModule,buffer,32768);std::wstring path(buffer,n);return path.substr(0,path.find_last_of(L"\\/")+1);}
 std::wstring gameDirectory(){wchar_t buffer[32768];DWORD n=GetModuleFileNameW(nullptr,buffer,32768);if(!n||n>=32768)return {};std::wstring path(buffer,n);auto slash=path.find_last_of(L"\\/");return slash==std::wstring::npos?std::wstring():path.substr(0,slash+1);}
-void log(const char*fmt,...){char line[2048];va_list args;va_start(args,fmt);vsnprintf(line,sizeof(line),fmt,args);va_end(args);std::wstring path=basePath()+L"StarSketch.log";HANDLE file=CreateFileW(path.c_str(),FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(file!=INVALID_HANDLE_VALUE){DWORD done;WriteFile(file,line,(DWORD)strlen(line),&done,nullptr);WriteFile(file,"\r\n",2,&done,nullptr);CloseHandle(file);}}
+bool appendLog(const std::wstring& path,const char* line,DWORD length){
+ HANDLE file=CreateFileW(path.c_str(),FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(file==INVALID_HANDLE_VALUE)return false;
+ DWORD written=0;
+ bool ok=WriteFile(file,line,length,&written,nullptr)&&written==length;
+ CloseHandle(file);
+ return ok;
+}
+void log(const char*fmt,...){
+ char line[2048];
+ va_list args;
+ va_start(args,fmt);
+ int size=vsnprintf(line,sizeof(line)-2,fmt,args);
+ va_end(args);
+ if(size<0)return;
+ size_t count=std::min(static_cast<size_t>(size),sizeof(line)-3);
+ line[count++]='\r';line[count++]='\n';
+ if(appendLog(basePath()+L"StarSketch.log",line,static_cast<DWORD>(count)))return;
+
+ wchar_t directory[32768];
+ DWORD length=GetEnvironmentVariableW(L"LOCALAPPDATA",directory,32768);
+ if(!length||length>=32768)return;
+ std::wstring fallback=std::wstring(directory,length)+L"\\StarSketch";
+ CreateDirectoryW(fallback.c_str(),nullptr);
+ fallback+=L"\\StarSketch-"+std::to_wstring(GetCurrentProcessId())+L".log";
+ appendLog(fallback,line,static_cast<DWORD>(count));
+}
 void logGridFailure(UINT64 width,UINT height){
  auto id=gameGrid.error==sketch::ErrorId::None?sketch::ErrorId::UnknownGameGrid:gameGrid.error;
  SYSTEMTIME utc{};GetSystemTime(&utc);auto request=static_cast<unsigned long long>(gameGrid.requestId());DWORD pid=GetCurrentProcessId();
@@ -55,26 +84,69 @@ std::string graphicsEnvironment(ID3D12Device* device){
 void patch(void**slot,void*replacement){DWORD old;if(!VirtualProtect(slot,sizeof(void*),PAGE_READWRITE,&old))throw std::runtime_error("VirtualProtect");InterlockedExchangePointer(slot,replacement);DWORD ignored;VirtualProtect(slot,sizeof(void*),old,&ignored);}
 void hook(void*object,size_t index,void*replacement){void**slot=(*reinterpret_cast<void***>(object))+index;std::lock_guard<std::mutex>lock(hookMutex);if(originals.count(slot))return;originals[slot]=*slot;patch(slot,replacement);}
 template<class T>T original(void*object,size_t index){std::lock_guard<std::mutex>lock(hookMutex);return reinterpret_cast<T>(originals.at((*reinterpret_cast<void***>(object))+index));}
+constexpr UINT StopMovementMessage=WM_APP+0x31b;
+bool movementStopPending=false;
+void stopGameMovement(){
+ movementStopPending=false;
+ unsigned windowStops=0,rawStops=0;
+ gameWindowInput.stopMovement([&](UINT message,WPARAM key,LPARAM flags){
+  if(message==WM_INPUT)++rawStops;else ++windowStops;
+  CallWindowProcW(previousWndProc,gameWindow,message,key,flags);
+ });
+ if(windowStops||rawStops)log("Movement stop requested: window=%u raw=%u",windowStops,rawStops);
+}
 void setEditing(bool enabled){
  if(editing.exchange(enabled)==enabled)return;
+ if(enabled&&gameWindow&&previousWndProc){
+  // Even on a single-threaded game, Present is outside the input pump.
+  // Deliver on the first queued input or wake-up, before processing repeats.
+  movementStopPending=true;
+  PostMessageW(gameWindow,StopMovementMessage,0,0);
+ }
  app.setEditing(enabled);
  if(!enabled)sketch::controller::cancel(app);
  if(!enabled){auto error=preferences.update(app,sketch::GridRefresh::now(),true);if(error!=sketch::ErrorId::None)log("%s",sketch::errorMessage(error).c_str());}
  ClipCursor(nullptr);if(ImGui::GetCurrentContext())ImGui::GetIO().MouseDrawCursor=enabled;log("Drawing mode %s",enabled?"ON":"OFF");
 }
 void pollKeyboard(){
- static bool previous[256]{};bool foreground=GetForegroundWindow()==gameWindow;bool ctrl=(GetAsyncKeyState(VK_CONTROL)&0x8000)!=0,alt=(GetAsyncKeyState(VK_MENU)&0x8000)!=0,shift=(GetAsyncKeyState(VK_SHIFT)&0x8000)!=0;
- auto&io=ImGui::GetIO();io.AddKeyEvent(ImGuiMod_Ctrl,foreground&&ctrl);io.AddKeyEvent(ImGuiMod_Alt,foreground&&alt);io.AddKeyEvent(ImGuiMod_Shift,foreground&&shift);
- io.AddKeyEvent(ImGuiMod_Super,foreground&&((GetAsyncKeyState(VK_LWIN)|GetAsyncKeyState(VK_RWIN))&0x8000));
- for(auto k:sketch::KeyboardKeys){SHORT state=GetAsyncKeyState(k.vk);bool down=foreground&&(state&0x8000);if(foreground&&!previous[k.vk]&&!down&&(state&1)){io.AddKeyEvent(k.key,true);io.AddKeyEvent(k.key,false);}else io.AddKeyEvent(k.key,down);previous[k.vk]=down;} static bool mousePrevious[3]{};int mouseKeys[]={VK_LBUTTON,VK_RBUTTON,VK_MBUTTON};for(int button=0;button<3;button++){SHORT state=GetAsyncKeyState(mouseKeys[button]);bool down=foreground&&(state&0x8000);if(GetTickCount64()-lastMouseMessage[button]<200){mousePrevious[button]=down;continue;}if(foreground&&editing.load()&&!mousePrevious[button]&&!down&&(state&1)){io.AddMouseButtonEvent(button,true);io.AddMouseButtonEvent(button,false);}else io.AddMouseButtonEvent(button,down);mousePrevious[button]=down;}
+ const bool foreground=GetForegroundWindow()==gameWindow;
+ auto sample=[](int key){return overlayKeyboard.sample(key,GetAsyncKeyState(key));};
+ auto&io=ImGui::GetIO();
+ if(overlayKeyboard.beginSample(foreground)){
+  io.ClearEventsQueue();
+  app.bindings.clearInput();
+ }
+ io.AddKeyEvent(ImGuiMod_Ctrl,sample(VK_CONTROL).down);
+ io.AddKeyEvent(ImGuiMod_Alt,sample(VK_MENU).down);
+ io.AddKeyEvent(ImGuiMod_Shift,sample(VK_SHIFT).down);
+ const auto leftWin=sample(VK_LWIN),rightWin=sample(VK_RWIN);
+ io.AddKeyEvent(ImGuiMod_Super,leftWin.down||rightWin.down);
+ unsigned heldMovement=0;
+ for(auto key:sketch::KeyboardKeys){
+  const auto physical=GetAsyncKeyState(key.vk);
+  if(physical&0x8000)heldMovement|=sketch::movementBit(key.vk);
+  const auto state=overlayKeyboard.sample(key.vk,physical);
+  if(state.tapped)io.AddKeyEvent(key.key,true);
+  io.AddKeyEvent(key.key,state.down);
+ }
+ gameWindowInput.sampleMovement(heldMovement,editing.load());
+ static bool mousePrevious[3]{};int mouseKeys[]={VK_LBUTTON,VK_RBUTTON,VK_MBUTTON};for(int button=0;button<3;button++){SHORT state=GetAsyncKeyState(mouseKeys[button]);bool down=foreground&&(state&0x8000);if(GetTickCount64()-lastMouseMessage[button]<200){mousePrevious[button]=down;continue;}if(foreground&&editing.load()&&!mousePrevious[button]&&!down&&(state&1)){io.AddMouseButtonEvent(button,true);io.AddMouseButtonEvent(button,false);}else io.AddMouseButtonEvent(button,down);mousePrevious[button]=down;}
 }
 void saveDiagnosticCapture(const sketch::Image&image){wchar_t directory[32768];DWORD length=GetEnvironmentVariableW(L"STARSKETCH_CAPTURE_DIR",directory,32768);if(!length||length>=32768)return;std::wstring path=std::wstring(directory,length)+L"\\game-grid-capture.bmp";HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE)return;
  BITMAPFILEHEADER fh{};BITMAPINFOHEADER ih{};fh.bfType=0x4d42;fh.bfOffBits=sizeof(fh)+sizeof(ih);fh.bfSize=fh.bfOffBits+DWORD(image.rgba.size());ih.biSize=sizeof(ih);ih.biWidth=image.width;ih.biHeight=-image.height;ih.biPlanes=1;ih.biBitCount=32;ih.biCompression=BI_RGB;DWORD done;WriteFile(file,&fh,sizeof(fh),&done,nullptr);WriteFile(file,&ih,sizeof(ih),&done,nullptr);std::vector<uint8_t>row(image.width*4);for(int y=0;y<image.height;y++){for(int x=0;x<image.width;x++){auto p=&image.rgba[(y*image.width+x)*4];row[x*4]=p[2];row[x*4+1]=p[1];row[x*4+2]=p[0];row[x*4+3]=255;}WriteFile(file,row.data(),DWORD(row.size()),&done,nullptr);}CloseHandle(file);
 }
-SHORT WINAPI blockedAsync(int key){return editing.load()?0:GetAsyncKeyState(key);}SHORT WINAPI blockedKey(int key){return editing.load()?0:GetKeyState(key);}
-BOOL WINAPI blockedKeyboard(PBYTE keys){if(editing.load()){memset(keys,0,256);return TRUE;}return GetKeyboardState(keys);}
+SHORT WINAPI blockedAsync(int key){return editing.load()||gameWindowInput.waiting(key)?0:GetAsyncKeyState(key);}
+SHORT WINAPI blockedKey(int key){return editing.load()||gameWindowInput.waiting(key)?0:GetKeyState(key);}
+BOOL WINAPI blockedKeyboard(PBYTE keys){
+ if(editing.load()){memset(keys,0,256);return TRUE;}
+ if(!GetKeyboardState(keys))return FALSE;
+ for(auto key:sketch::movementKeys)if(gameWindowInput.waiting(key))keys[key]=0;
+ return TRUE;
+}
 BOOL WINAPI blockedClip(const RECT*r){return editing.load()?TRUE:ClipCursor(r);}BOOL WINAPI blockedPosition(int x,int y){return editing.load()?TRUE:SetCursorPos(x,y);}
-UINT WINAPI blockedRaw(HRAWINPUT h,UINT command,LPVOID data,PUINT size,UINT header){if(editing.load()){if(size)*size=0;return 0;}return GetRawInputData(h,command,data,size,header);}
+UINT WINAPI blockedRaw(HRAWINPUT h,UINT command,LPVOID data,PUINT size,UINT header){
+ return sketch::readGameRawInput(gameWindowInput,editing.load(),GetRawInputData,h,command,data,size,header);
+}
 void hookGameInput(){auto module=(uint8_t*)GetModuleHandleW(nullptr);auto dos=(IMAGE_DOS_HEADER*)module;auto nt=(IMAGE_NT_HEADERS64*)(module+dos->e_lfanew);auto dir=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];if(!dir.VirtualAddress)return;
  struct Entry{const char*name;void*fn;};Entry entries[]={{"GetAsyncKeyState",(void*)blockedAsync},{"GetKeyState",(void*)blockedKey},{"GetKeyboardState",(void*)blockedKeyboard},{"GetRawInputData",(void*)blockedRaw},{"ClipCursor",(void*)blockedClip},{"SetCursorPos",(void*)blockedPosition}};
  for(auto desc=(IMAGE_IMPORT_DESCRIPTOR*)(module+dir.VirtualAddress);desc->Name;++desc){if(_stricmp((char*)module+desc->Name,"USER32.dll")!=0||!desc->OriginalFirstThunk)continue;auto names=(IMAGE_THUNK_DATA64*)(module+desc->OriginalFirstThunk);auto slots=(IMAGE_THUNK_DATA64*)(module+desc->FirstThunk);for(;names->u1.AddressOfData;++names,++slots){if(IMAGE_SNAP_BY_ORDINAL64(names->u1.Ordinal))continue;const char*name=(char*)((IMAGE_IMPORT_BY_NAME*)(module+names->u1.AddressOfData))->Name;for(auto&e:entries)if(strcmp(name,e.name)==0){patch((void**)&slots->u1.Function,e.fn);log("Input interception: %s",name);}}}
@@ -87,11 +159,38 @@ LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM wparam,LPARAM lparam
  if(message==DisableGameImeMessage){disableGameIme(window);return 0;}
  if(message==WM_NCDESTROY&&imeDetached){ImmAssociateContext(window,savedImeContext);imeDetached=false;}
 
- bool active=editing.load();
  if(message==WM_CLOSE){std::lock_guard<std::recursive_mutex>lock(renderMutex);auto error=preferences.update(app,sketch::GridRefresh::now(),true);if(error!=sketch::ErrorId::None)log("%s",sketch::errorMessage(error).c_str());}
- if(message==WM_KILLFOCUS||(message==WM_SIZE&&wparam==SIZE_MINIMIZED)){std::lock_guard<std::recursive_mutex>lock(renderMutex);setEditing(false);}
- {std::lock_guard<std::recursive_mutex>lock(renderMutex);if(ImGui::GetCurrentContext()){bool keyboardMessage=message==WM_KEYDOWN||message==WM_KEYUP||message==WM_SYSKEYDOWN||message==WM_SYSKEYUP;if(polledButton(message)){int button=(message==WM_LBUTTONDOWN||message==WM_LBUTTONUP||message==WM_LBUTTONDBLCLK)?0:((message==WM_RBUTTONDOWN||message==WM_RBUTTONUP||message==WM_RBUTTONDBLCLK)?1:2);lastMouseMessage[button]=GetTickCount64();}if(!(keyboardMessage&&polledKey(wparam))&&(!polledButton(message)||active))ImGui_ImplWin32_WndProcHandler(window,message,wparam,lparam);}}
- if(active){if(message==WM_INPUT)return DefWindowProcW(window,message,wparam,lparam);if((message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)||(message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_CHAR)return 0;if(message==WM_SETCURSOR)return TRUE;}
+ bool active,blockForGame;
+ {
+  std::lock_guard<std::recursive_mutex>lock(renderMutex);
+  if(movementStopPending&&(message==StopMovementMessage||message==WM_INPUT||
+     (message>=WM_KEYFIRST&&message<=WM_KEYLAST)||message==WM_KILLFOCUS))
+   stopGameMovement();
+  if(message==StopMovementMessage)return 0;
+  if(message==WM_KILLFOCUS||(message==WM_SIZE&&wparam==SIZE_MINIMIZED)){
+   overlayKeyboard.beginSample(false);
+   if(ImGui::GetCurrentContext())ImGui::GetIO().ClearEventsQueue();
+   app.bindings.clearInput();
+   setEditing(false);
+  }
+  active=editing.load();
+  if(message==WM_INPUT&&gameWindowInput.blocksRaw(active,reinterpret_cast<HRAWINPUT>(lparam),GetRawInputData))
+   return DefWindowProcW(window,message,wparam,lparam);
+  blockForGame=gameWindowInput.blocks(active,message,wparam,lparam);
+  if(ImGui::GetCurrentContext()){
+   const bool keyboardMessage=message==WM_KEYDOWN||message==WM_KEYUP||message==WM_SYSKEYDOWN||message==WM_SYSKEYUP;
+   const bool mouseButton=polledButton(message);
+   if(mouseButton){
+    int button=(message==WM_LBUTTONDOWN||message==WM_LBUTTONUP||message==WM_LBUTTONDBLCLK)?0:((message==WM_RBUTTONDOWN||message==WM_RBUTTONUP||message==WM_RBUTTONDBLCLK)?1:2);
+    lastMouseMessage[button]=GetTickCount64();
+   }
+   // An up event for an overlay press still belongs to ImGui after it closes.
+   if(!(keyboardMessage&&polledKey(wparam))&&(!mouseButton||active||blockForGame))
+    ImGui_ImplWin32_WndProcHandler(window,message,wparam,lparam);
+  }
+ }
+ if(blockForGame)return (message==WM_XBUTTONDOWN||message==WM_XBUTTONDBLCLK||message==WM_XBUTTONUP)?TRUE:0;
+ if(active&&message==WM_SETCURSOR)return TRUE;
  return CallWindowProcW(previousWndProc,window,message,wparam,lparam);
 }
 struct Frame{Com<ID3D12CommandAllocator> allocator;Com<ID3D12Resource> buffer;D3D12_CPU_DESCRIPTOR_HANDLE rtv{};UINT64 fenceValue=0;};
@@ -222,7 +321,11 @@ public:
    auto preferenceError=preferences.update(app,sketch::GridRefresh::now(),settingsWereOpen&&!app.settingsOpen);if(preferenceError!=sketch::ErrorId::None)log("%s",sketch::errorMessage(preferenceError).c_str());
    if(app.editing!=editing.load())setEditing(app.editing);
    if(app.inputError!=sketch::ErrorId::None){log("%s | %s",sketch::errorMessage(app.inputError).c_str(),app.bindingStatus.c_str());app.inputError=sketch::ErrorId::None;}
-   if(app.wantExit){app.wantExit=false;setEditing(false);}sketch::controller::synchronize(app,GetForegroundWindow()==gameWindow);ImGui::Render();
+   if(app.wantExit){app.wantExit=false;setEditing(false);}
+   const bool foreground=GetForegroundWindow()==gameWindow;
+   sketch::controller::synchronize(app,foreground);
+   if(!foreground)setEditing(false);
+   ImGui::Render();
    barrier(f.buffer.p,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET);commands->OMSetRenderTargets(1,&f.rtv,FALSE,nullptr);ID3D12DescriptorHeap*heap=srvHeap.p;commands->SetDescriptorHeaps(1,&heap);ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(),commands.p);barrier(f.buffer.p,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);require(commands->Close(),"frame close");ID3D12CommandList*list=commands.p;queue->ExecuteCommandLists(1,&list);require(queue->Signal(fence.p,++value),"frame signal");f.fenceValue=value;
   }catch(const std::exception&e){disabled=true;sketch::probe::emergency();editing.store(false);ClipCursor(nullptr);log("[SS-DX12-002] Overlay disabled after error: %s",e.what());}
  }

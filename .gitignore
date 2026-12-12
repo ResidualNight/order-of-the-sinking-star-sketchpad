@@ -45,6 +45,7 @@
 !/installer/*.psm1
 !/installer/*.cmd
 !/installer/*.cs
+!/installer/known-repair-files.json
 !/tests/*.ps1
 # Explicit local-only boundaries; do not add exceptions here.
 /.local/

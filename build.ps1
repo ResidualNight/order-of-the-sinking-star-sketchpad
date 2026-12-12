@@ -17,7 +17,7 @@ if($LASTEXITCODE -ne 0){throw 'Core tests compilation failed'}
 if($LASTEXITCODE -ne 0){throw 'Camera scan tests compilation failed'}
 & $compiler @common (Join-Path $root 'tests\update_notice_tests.cpp') (Join-Path $root 'src\update_check.cpp') -o (Join-Path $out 'update_notice_tests.exe') -lwinhttp -lxmllite -lshlwapi -lole32 -luuid
 if($LASTEXITCODE -ne 0){throw 'Update notice tests compilation failed'}
-$uiTests=@('tests\ui_lifecycle_tests.cpp','tests\preferences_tests.cpp','src\feedback.cpp','src\ui.cpp','src\controller_ui.cpp','src\scene_camera.cpp','src\preferences.cpp','third_party\imgui-1.91.9b\imgui.cpp','third_party\imgui-1.91.9b\imgui_draw.cpp','third_party\imgui-1.91.9b\imgui_tables.cpp','third_party\imgui-1.91.9b\imgui_widgets.cpp')|ForEach-Object{Join-Path $root $_}
+$uiTests=@('tests\ui_lifecycle_tests.cpp','tests\input_isolation_tests.cpp','tests\preferences_tests.cpp','src\feedback.cpp','src\ui.cpp','src\controller_ui.cpp','src\scene_camera.cpp','src\preferences.cpp','third_party\imgui-1.91.9b\imgui.cpp','third_party\imgui-1.91.9b\imgui_draw.cpp','third_party\imgui-1.91.9b\imgui_tables.cpp','third_party\imgui-1.91.9b\imgui_widgets.cpp')|ForEach-Object{Join-Path $root $_}
 & $compiler @common @uiTests -o (Join-Path $out 'ui_lifecycle_tests.exe') -luser32 -limm32 -lshell32 -lole32
 if($LASTEXITCODE -ne 0){throw 'UI lifecycle tests compilation failed'}
 & $compiler @common -municode (Join-Path $root 'tests\grid_diagnostic.cpp') -o (Join-Path $out 'grid_diagnostic.exe') -lole32 -lwindowscodecs -luuid

@@ -466,10 +466,10 @@ void App::shortcuts(){
   }
   return;
  }
+ const bool usingUi=editing&&(io.WantTextInput||ImGui::IsAnyItemActive()||ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId));
+ if(!usingUi&&bindings.active(Action::Toggle)){setEditing(!editing);inputSuppressed=true;return;}
  if(inputSuppressed){bool held=io.MouseDown[0]||io.MouseDown[1]||io.MouseDown[2];for(auto key:KeyboardKeys)held=held||ImGui::IsKeyDown(key.key);if(!held&&io.KeyMods==0)inputSuppressed=false;return;}
- if(editing&&(io.WantTextInput||ImGui::IsAnyItemActive()||ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId)))return;
- if(bindings.active(Action::Toggle)){setEditing(!editing);inputSuppressed=true;return;}
- if(!editing)return;
+ if(usingUi||!editing)return;
  if(bindings.active(Action::RestartNumber)){restartNumbers();return;}
  for(auto choice:{std::pair<Action,Kind>{Action::Pen,Kind::Stroke},{Action::Arrow,Kind::Arrow},{Action::Pin,Kind::Pin},{Action::Number,Kind::Number}})if(bindings.active(choice.first)){finishGesture();cancelGesture();padEraseTool=false;tool=choice.second;}
  if(bindings.active(Action::Grid)){gridEnabled=!gridEnabled;if(gridEnabled&&!gridConfirmed&&!gridRecoveryActive&&!gridDirectionPending&&!cameraPickerOpen&&!levelPaused)requestGrid();}

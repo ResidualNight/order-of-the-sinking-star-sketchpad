@@ -1,11 +1,13 @@
 #include "ui.hpp"
 #include "camera_fixture.hpp"
+#include "input_isolation.hpp"
 #include "imgui_internal.h"
 #include <cassert>
 #include <iostream>
 #include <set>
 using namespace sketch;
 void checkPreferences();
+void checkInputIsolation();
 void scenePosePreviewInteraction();
 namespace {
 void frame(App& app,float width=1920,float height=1080){auto&io=ImGui::GetIO();io.DisplaySize={width,height};io.DeltaTime=1.f/60;ImGui::NewFrame();app.frame(width,height);ImGui::Render();if(app.wantExit){app.wantExit=false;app.setEditing(false);}}
@@ -14,6 +16,50 @@ void key(App& app,ImGuiKey k,ImGuiKeyChord mods=0){
  io.AddKeyEvent(k,false);io.AddKeyEvent(ImGuiMod_Ctrl,false);io.AddKeyEvent(ImGuiMod_Alt,false);io.AddKeyEvent(ImGuiMod_Shift,false);frame(app);frame(app);
 }
 void click(App& app,Point p,int button=0){auto&io=ImGui::GetIO();io.AddMousePosEvent(p.x,p.y);frame(app);io.AddMouseButtonEvent(button,true);frame(app);io.AddMouseButtonEvent(button,false);frame(app);}
+void toggleWhileHoldingMovement(){
+ for(bool trickle:{false,true}){
+  ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
+  App app;frame(app);
+  io.AddKeyEvent(ImGuiKey_W,true);io.AddKeyEvent(ImGuiKey_A,true);frame(app);
+  key(app,ImGuiKey_E);assert(app.editing&&app.tool==Kind::Stroke);
+  key(app,ImGuiKey_E);assert(!app.editing);
+  key(app,ImGuiKey_E);assert(app.editing);
+  io.AddKeyEvent(ImGuiKey_W,false);io.AddKeyEvent(ImGuiKey_A,false);frame(app);
+  key(app,ImGuiKey_E);assert(!app.editing&&app.document.marks.empty());
+  ImGui::DestroyContext();
+ }
+}
+void focusReturnWhileToggleHeld(){
+ constexpr SHORT held=static_cast<SHORT>(0x8000);
+ for(bool trickle:{false,true}){
+  ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
+  App app;ForegroundKeyboard keyboard;
+  auto sampleE=[&](bool foreground,SHORT state){
+   keyboard.beginSample(foreground);
+   const auto sample=keyboard.sample('E',state);
+   if(sample.tapped)io.AddKeyEvent(ImGuiKey_E,true);
+   io.AddKeyEvent(ImGuiKey_E,sample.down);frame(app);
+  };
+  frame(app);key(app,ImGuiKey_E);assert(app.editing);
+  app.setEditing(false);app.bindings.clearInput();io.ClearEventsQueue();io.AddFocusEvent(false);
+  sampleE(false,held);
+  io.AddFocusEvent(true);sampleE(true,held);sampleE(true,held);assert(!app.editing);
+  sampleE(true,1);assert(!app.editing);
+  sampleE(true,held);assert(app.editing);
+  sampleE(true,0);frame(app);
+  key(app,ImGuiKey_E);assert(!app.editing);
+
+  // A pending single-key toggle can fire on release when E is also in a chord.
+  assert(app.bindings.assign(Action::Tint,{ImGuiKey_F,0,ImGuiKey_E}));
+  sampleE(true,held);assert(!app.editing);
+  app.bindings.clearInput();io.ClearEventsQueue();io.AddFocusEvent(false);
+  keyboard.beginSample(false);
+  // Losing and regaining focus between frames must not fire that pending toggle.
+  io.AddFocusEvent(true);sampleE(true,0);assert(!app.editing);
+  key(app,ImGuiKey_E);assert(app.editing);
+  ImGui::DestroyContext();
+ }
+}
 void levelInteractions(){
  App app;assert(!app.autoClearOnLevel);app.resize(1920,1080);Mark number;number.kind=Kind::Number;number.points={{700,500}};app.document.add(number);
  LevelIdentity a{11,12,9,{-1,2,-1},"first"},b=a;b.name="second";
@@ -395,6 +441,10 @@ void scenePosePreviewInteraction(){
  app.requestGrid();assert(app.gridPreferScene); // The fallback override lasts for this request only.
 }
 int main(){
+ toggleWhileHoldingMovement();
+ focusReturnWhileToggleHeld();
+ checkInputIsolation();
+ std::cout<<"PASS: keyboard and mouse press/release across editing, WASD/arrows/diagonals, E while moving, held keys at focus return and raw input rejection\n";
  checkPreferences();
  levelInteractions();
  // A first opening and every reopening refresh, even with grid/tint hidden or a manual grid.

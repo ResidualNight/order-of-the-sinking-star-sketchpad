@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.3',[string]$RuntimeArchive,[string]$OutputDirectory)
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.4',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 if(!$OutputDirectory){$OutputDirectory=Join-Path $root 'dist'}
@@ -61,7 +61,26 @@ $known=@(($known+'d6e5e733596f766c681eeabfd45339b3a26aaa870449040ae87567d991c4b8
 $known=@(($known+'45e0627ee78c3d280242f1ec211db17bd9b4b5b963715fc6a5ec6d5bd5b35c17') | Sort-Object -Unique)
 $known=@(($known+'cdacc866c4a27293bd4b8d7853519fde0180ad642923a7cc2d77ff208d102b94') | Sort-Object -Unique)
 $known=@(($known+'3cc23cd34a59aff2d0c82fc5893cbdb757804ab171ced7b014f781bbd883df68') | Sort-Object -Unique)
-$package=[ordered]@{product='StarSketch';schema=1;version=$Version;known_dll_sha256=@($known);game_exe_sha256=$runtime.game_exe_sha256;files=$files}
+# Retain local builds for future managed upgrades.
+$known=@(($known+'64ed669f9f472c2148af489226a079be6d458e121baeb0c3ddb03bfe7dead2ee') | Sort-Object -Unique)
+$known=@(($known+'dccad46258ba5c70e4ed3b49aa6537b10317bcc5a963a7703a7d722f468f57e2') | Sort-Object -Unique)
+$known=@(($known+'d2194d230a419a4baeab143ea7d2434d28adf7abb55bc872afe8c9c34c08e10f') | Sort-Object -Unique)
+$known=@(($known+'69ae9037d474041e757777303370a586a1e8470e5c763effae05f9419b26113b') | Sort-Object -Unique)
+$known=@(($known+'fea939365890a5947158631685eeafb83a350d8f5111341fbafeef1f9ce29f90') | Sort-Object -Unique)
+# StarSketch 0.3.4
+$known=@(($known+'419dd695679bcd0a195e824c84d736eea216fc0da52b8165460b32ee30e39a06') | Sort-Object -Unique)
+# These path-specific hashes come from verified older installers and identify remnants without a receipt.
+$knownRepairFiles=Get-Content -LiteralPath (Join-Path $root 'installer\known-repair-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$package=[ordered]@{product='StarSketch';schema=1;version=$Version;known_dll_sha256=@($known);game_exe_sha256=$runtime.game_exe_sha256;files=$files;known_repair_files=$knownRepairFiles}
+$archiveStem='StarSketch-'+$Version+'-installer'
+if($CompatibilityBinaryPath){
+ if(!(Test-Path -LiteralPath $CompatibilityBinaryPath -PathType Leaf)){throw 'Compatibility executable missing. Run ./build-compatibility.ps1 first.'}
+ $compatibility=Join-Path $stage 'StarSketch-Compat.exe'
+ Copy-Item -LiteralPath $CompatibilityBinaryPath -Destination $compatibility
+ $checksum=(Get-FileHash -LiteralPath $compatibility).Hash.ToLowerInvariant()
+ [IO.File]::WriteAllText((Join-Path $stage 'StarSketch-Compat.sha256'),$checksum+[Environment]::NewLine,[Text.Encoding]::ASCII)
+ $archiveStem='StarSketch-'+$Version+'-compat-installer'
+}
 [IO.File]::WriteAllText((Join-Path $payload 'StarSketch-package.json'),($package | ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
 foreach($name in @('StarSketch-Setup.ps1','StarSketch.Installer.psm1','StarSketch-安装卸载.cmd')){Copy-Item -LiteralPath (Join-Path $root ('installer\'+$name)) -Destination (Join-Path $stage $name)}
 Copy-Item -LiteralPath (Join-Path $root 'docs\安装工具说明.md') -Destination (Join-Path $stage '安装说明.txt')
@@ -73,7 +92,7 @@ $csc=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $csc)){throw '.NET Framework C# compiler missing.'}
 & $csc /nologo /target:winexe /platform:x64 /optimize+ ('/out:'+(Join-Path $stage 'StarSketch-安装卸载.exe')) ('/reference:'+$automation) /reference:System.Windows.Forms.dll (Join-Path $root 'installer\SetupHost.cs')
 if($LASTEXITCODE -ne 0){throw 'Graphical launcher compilation failed.'}
-$archive=Join-Path $OutputDirectory ('StarSketch-'+$Version+'-installer.zip')
+$archive=Join-Path $OutputDirectory ($archiveStem+'.zip')
 if(Test-Path -LiteralPath $archive){throw 'Installer archive already exists; choose another output directory to preserve it.'}
 $stream=[IO.File]::Open($archive,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
 $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false,[Text.Encoding]::UTF8)
@@ -84,5 +103,5 @@ try{
  }
 }finally{$zip.Dispose();$stream.Dispose()}
 $receipt=[ordered]@{version=$Version;archive=[IO.Path]::GetFileName($archive);archive_sha256=(Get-FileHash -LiteralPath $archive).Hash.ToLower();dll_sha256=$runtime.dll_sha256;runtime_archive_sha256=$runtime.archive_sha256}
-$receipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory ('StarSketch-'+$Version+'-installer-manifest.json')) -Encoding UTF8
+$receipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory ($archiveStem+'-manifest.json')) -Encoding UTF8
 Write-Output $archive
