@@ -35,7 +35,7 @@ function Invoke-Fixture([string]$Mode){
 Invoke-Fixture 'render'
 Get-Content -LiteralPath (Join-Path $trial 'frame-check.txt') -Encoding ASCII
 $log=[IO.File]::ReadAllText((Join-Path $trial 'StarSketch.log'))
-foreach($marker in 'StarSketch ML trial 1','D3D12 swapchain attached','UI initialized','Render initialized: 800x450','Render initialized: 640x360'){
+foreach($marker in 'StarSketch ML | ssloader','D3D12 swapchain attached','UI initialized','Render initialized: 800x450','Render initialized: 640x360'){
  if(!$log.Contains($marker)){throw "Missing $marker"}
 }
 if($log -match '\[SS-(DX12|HOOK)-'){throw 'Overlay failed'}
@@ -44,7 +44,7 @@ if(!([IO.File]::ReadAllText((Join-Path $trial 'ssloader.log')) -match 'StarSketc
 $zip=[IO.Compression.ZipFile]::OpenRead($OrdinaryArchive)
 $ordinary=Join-Path $trial 'dxgi.dll'
 try{[IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('payload/dxgi.dll'),$ordinary,$false)}finally{$zip.Dispose()}
-if((Get-FileHash -LiteralPath $ordinary).Hash -ne '419dd695679bcd0a195e824c84d736eea216fc0da52b8165460b32ee30e39a06'){throw 'Unexpected ordinary DLL'}
+if((Get-FileHash -LiteralPath $ordinary).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root 'build\dxgi.dll')).Hash){throw 'Unexpected ordinary DLL'}
 Invoke-Fixture 'conflict'
 if(!([IO.File]::ReadAllText((Join-Path $trial 'ssloader.log')) -match 'StarSketch\.dll: FAILED \(1114\)')){throw 'Conflict refusal missing'}
 if([IO.File]::ReadAllText((Join-Path $trial 'StarSketch.log')) -ne $log){throw 'Both paths started'}

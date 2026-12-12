@@ -6,26 +6,26 @@
 
 An in-game sketchpad for **[Order of the Sinking Star](https://store.steampowered.com/app/499170/Order_of_the_Sinking_Star/)** on Windows x64 / DirectX 12.
 
-Draw freehand lines and arrows, place stars and numbered markers, and overlay a translucent checkerboard on the game screen. The grid uses game data and the camera's perspective, with temporary camera selection available in 0.3.4. This is an independent project, not an official game component.
+Draw freehand lines and arrows, place stars and numbered markers, and overlay a translucent checkerboard on the game screen. The grid uses game data and the camera's perspective, with temporary camera selection available in 0.3.5. This is an independent project, not an official game component.
 
-**Version 0.3.4** fixes continuous movement after opening the sketchpad with a movement key held down. The installer can repair interrupted installations and copy diagnostics when the game loads only the system DXGI. See the [0.3.4 release notes (Chinese)](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/tag/v0.3.4).
+**Version 0.3.5** adds an optional Mod Loader mode for players who cannot use the ordinary version. See the [release notes (Chinese)](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/tag/v0.3.5).
 
 This page provides English instructions; the current in-game interface and installer use Chinese. Chinese button labels are included below to help you navigate them.
 
 ## Download and installation
 
-**The graphical installer is recommended.** Both ZIP packages contain the same 0.3.4 DLL and game features. No development tools are required. Download one of the player packages below from **Assets** on the [0.3.4 release page](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/tag/v0.3.4). GitHub's automatically generated **Source code** archives are not player packages.
+**The graphical installer is recommended.** Both ZIPs contain the ordinary version. The graphical installer also includes the optional compatibility plugin and DLL Mod Loader. No development tools are required. Download one of the player packages below from **Assets** on the [0.3.5 release page](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/tag/v0.3.5). GitHub's automatically generated **Source code** archives are not player packages.
 
 | Method | Download | What it does |
 | --- | --- | --- |
-| Graphical installation / update / removal (recommended) | [StarSketch-0.3.4-installer.zip](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/download/v0.3.4/StarSketch-0.3.4-installer.zip) | Select the game folder, install, check for updates, or uninstall |
-| Manual file copy | [StarSketch-0.3.4-r67271-test.zip](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/download/v0.3.4/StarSketch-0.3.4-r67271-test.zip) | Copy the DLL and assets yourself |
+| Graphical installation / update / removal (recommended) | [StarSketch-0.3.5-installer.zip](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/download/v0.3.5/StarSketch-0.3.5-installer.zip) | Select the game folder, install, check for updates, or uninstall |
+| Manual file copy | [StarSketch-0.3.5-r67271-test.zip](https://github.com/ResidualNight/order-of-the-sinking-star-sketchpad/releases/download/v0.3.5/StarSketch-0.3.5-r67271-test.zip) | Copy the DLL and assets yourself |
 
-The manual ZIP retains its historical `r67271-test` filename suffix; it contains the same 0.3.4 release DLL and also supports the newer game builds.
+The manual ZIP retains its historical `r67271-test` filename suffix; it contains the same 0.3.5 release DLL and also supports the newer game builds.
 
 ### Option 1: Graphical installer / uninstaller
 
-1. Save your progress and exit the game. **Extract the entire `StarSketch-0.3.4-installer.zip` into its own folder.** Do not run the EXE from inside the ZIP or extract only the EXE.
+1. Save your progress and exit the game. **Extract the entire `StarSketch-0.3.5-installer.zip` into its own folder.** Do not run the EXE from inside the ZIP or extract only the EXE.
 2. Run `StarSketch-安装卸载.exe`, or the `StarSketch-安装卸载.cmd` file in the same folder.
 3. Browse to or paste the game installation folder that directly contains `sinking_star.exe`. In Steam, right-click the game in your Library, then choose **Manage → Browse local files**.
 4. Click **检查目录** (Check folder), confirm that the folder is correct, then click **安装 / 更新** (Install / Update). Wait for the success message.
@@ -47,7 +47,7 @@ The game folder keeps a management entry at `StarSketch-Manager/StarSketch-安�
 
 ### Option 2: Manual file copy
 
-1. Save your progress, exit the game, and extract `StarSketch-0.3.4-r67271-test.zip`.
+1. Save your progress, exit the game, and extract `StarSketch-0.3.5-r67271-test.zip`.
 2. Copy **`dxgi.dll` and the entire `StarSketch-assets/` folder** into the folder containing `sinking_star.exe`. Do not put them inside an extra nested extraction folder.
 3. Keep the included instructions and `licenses/` folder. Launch the game through Steam and press **E** to open the sketchpad.
 
@@ -61,7 +61,9 @@ Game installation folder/
    └─ NotoSerifSC.ttf
 ```
 
-For manual updates, exit the game before replacing StarSketch's DLL and assets. To uninstall manually, exit the game and remove StarSketch's `dxgi.dll` and the original font inside `StarSketch-assets/`. Preserve any files you added yourself; other instructions, licenses, and game files do not need to be deleted. This method does not require running an installation script.
+In compatibility mode, use the installer to update or restore ordinary mode. Do not manually add `dxgi.dll`.
+
+For manual updates to ordinary mode, exit the game before replacing StarSketch's DLL and assets. To uninstall manually, exit the game and remove StarSketch's `dxgi.dll` and the original font inside `StarSketch-assets/`. Preserve any files you added yourself; other instructions, licenses, and game files do not need to be deleted. This method does not require running an installation script.
 
 Always exit the game before installing, updating, or uninstalling with either method. If another mod already provides a `dxgi.dll` in the game folder, resolve compatibility before copying files over it. The graphical tool stops when it encounters an unknown DXGI proxy, modified installed files, or linked paths. It does not close the game for you.
 
@@ -93,7 +95,7 @@ Known game builds use a fast cache check. For unknown builds, the controller bri
 
 ### Keyboard and mouse
 
-These are the default keyboard bindings for version 0.3.4. The former numbered-star tool is now split into unnumbered stars (**P**) and numbered markers (**N**). Except for entering and leaving drawing mode, tool shortcuts work only while drawing mode is active.
+These are the default keyboard bindings for version 0.3.5. The former numbered-star tool is now split into unnumbered stars (**P**) and numbered markers (**N**). Except for entering and leaving drawing mode, tool shortcuts work only while drawing mode is active.
 
 | Key | Action |
 | --- | --- |
@@ -121,7 +123,7 @@ Existing marks remain fixed to the screen and stay visible after leaving drawing
 
 ## Grid detection and supported scope
 
-Version 0.3.4 shows a gray [SS-GRID-001] compatibility warning and continues localization and level monitoring on unverified or newer builds; runtime layouts and camera checks must still pass. It reads the logical grid and available character height, using either a scene pose or a fresh camera frame from the original method to build a perspective grid. The scene source does not require stack samples; usable candidates delivered by automatic localization are adopted immediately. Opening the sketchpad with E refreshes localization, even with the grid and checkerboard hidden; an automatically or manually adopted session grid is retained. A render/output size change schedules localization after the size has been stable for 250 ms. Repeated resizing cancels the previous pending request and uses the latest size. While localization is pending or fails, snapping and checkerboard rendering from the old automatic grid are suspended. The grid otherwise stays frozen during ordinary drawing.
+Version 0.3.5 shows a gray [SS-GRID-001] compatibility warning and continues localization and level monitoring on unverified or newer builds; runtime layouts and camera checks must still pass. It reads the logical grid and available character height, using either a scene pose or a fresh camera frame from the original method to build a perspective grid. The scene source does not require stack samples; usable candidates delivered by automatic localization are adopted immediately. Opening the sketchpad with E refreshes localization, even with the grid and checkerboard hidden; an automatically or manually adopted session grid is retained. A render/output size change schedules localization after the size has been stable for 250 ms. Repeated resizing cancels the previous pending request and uses the latest size. While localization is pending or fails, snapping and checkerboard rendering from the old automatic grid are suspended. The grid otherwise stays frozen during ordinary drawing.
 
 Shift+G opens the temporary camera picker. Preview candidates, adjust flips or height, and click **本次采用** (Apply for this session) to use the displayed grid immediately. Closing and reopening drawing mode keeps it; canceling a later selection restores it. Explicit relocalization, a confirmed level change, or a render/output resize clears the old grid. Unconfirmed level data pauses snapping until the same level is confirmed again. Three-point and four-point calibration have been removed; cross-level camera learning is not implemented. See the [camera-picker guide (Chinese)](docs/临时相机选择说明.md).
 
@@ -131,7 +133,7 @@ When characters occupy different height layers, the default is the layer of the 
 
 ## Building from source
 
-Since 0.1.3, errors carry stable identifiers. For example, `[SS-GRID-006]` means waiting for a fresh camera frame timed out, and `[SS-GRID-011]` indicates that an abnormal camera-orientation candidate was found. Version 0.3.4 can preview a fresh frame that passes every other check: use **上下翻转** (Flip vertically), **左右翻转** (Flip horizontally), then **确认并记住** (Confirm and remember) under Fine-tune grid. Snapping and tinting stay paused until confirmed. Direction choices persist with preferences; existing marks stay in place. When reporting a problem, include the complete identifier, triggering action, level, and resolution. See the [error-code reference (Chinese)](docs/错误代码.md).
+Since 0.1.3, errors carry stable identifiers. For example, `[SS-GRID-006]` means waiting for a fresh camera frame timed out, and `[SS-GRID-011]` indicates that an abnormal camera-orientation candidate was found. Version 0.3.5 can preview a fresh frame that passes every other check: use **上下翻转** (Flip vertically), **左右翻转** (Flip horizontally), then **确认并记住** (Confirm and remember) under Fine-tune grid. Snapping and tinting stay paused until confirmed. Direction choices persist with preferences; existing marks stay in place. When reporting a problem, include the complete identifier, triggering action, level, and resolution. See the [error-code reference (Chinese)](docs/错误代码.md).
 
 You need Windows x64, PowerShell 5.1+, and a network connection for the initial compiler download. Dependency sources and the font are included in the repository; the toolchain is excluded from Git history.
 
@@ -141,6 +143,9 @@ You need Windows x64, PowerShell 5.1+, and a network connection for the initial 
 .\package.ps1
 # Optional: wrap the player ZIP from the previous step in the graphical installer
 .\build.ps1 -LoaderTrial
+# Default builds omit the third-party loader. For the separately authorized
+# StarSketch GitHub release, the maintainer supplies the original v1.0.1 ZIP
+# with -GitHubLoaderArchive on the command below.
 .\package-installer.ps1
 # Installer regressions: operate only on isolated fixtures under work/
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\installer_tests.ps1

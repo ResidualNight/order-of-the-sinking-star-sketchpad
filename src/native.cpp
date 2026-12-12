@@ -76,7 +76,7 @@ void logGridFailure(UINT64 width,UINT height){
 void require(HRESULT hr,const char*what){if(FAILED(hr)){log("[SS-DX12-001] %s: HRESULT=0x%08lx",what,(unsigned long)hr);throw std::runtime_error(what);}}
 void systemDxgi(){static std::once_flag once;std::call_once(once,[]{wchar_t path[MAX_PATH];GetSystemDirectoryW(path,MAX_PATH);wcscat_s(path,L"\\dxgi.dll");realDxgi=LoadLibraryW(path);
 #ifdef STARSKETCH_LOADER_TRIAL
- log("StarSketch ML trial 1 | ssloader | CreateDXGIFactory2 | PID %lu",GetCurrentProcessId());
+ log("StarSketch ML | ssloader | CreateDXGIFactory2 | PID %lu",GetCurrentProcessId());
 #endif
  try{sketch::probe::start([](const char* message){log("%s",message);});}catch(...){log("[SS-INPUT-002] Controller hook initialization failed");}log("StarSketch %s | camera diagnostics 20261026 | camera picker preview adopt 20261026 | quarter viewport fix 20261026 | camera capture fix 20261027 | background camera sampling 20261029 | camera recovery preview 20261029 | error report helper 20261029 | scene camera preview 20261029 | %s | independent DX12 overlay | system DXGI loaded=%d",sketch::CurrentVersion,sketch::DiagnosticsBuild,realDxgi!=nullptr);});}
 template<class T>T real(const char*name){systemDxgi();return reinterpret_cast<T>(GetProcAddress(realDxgi,name));}
