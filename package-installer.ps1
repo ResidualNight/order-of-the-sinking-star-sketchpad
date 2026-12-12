@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.4',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath,[string]$LoaderBinaryPath)
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.4',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath,[string]$LoaderBinaryPath,[string]$LocalLoaderArchive)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 if(!$OutputDirectory){$OutputDirectory=Join-Path $root 'dist'}
@@ -73,7 +73,7 @@ $known=@(($known+'419dd695679bcd0a195e824c84d736eea216fc0da52b8165460b32ee30e39a
 $knownRepairFiles=Get-Content -LiteralPath (Join-Path $root 'installer\known-repair-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $package=[ordered]@{product='StarSketch';schema=1;version=$Version;known_dll_sha256=@($known);game_exe_sha256=$runtime.game_exe_sha256;files=$files;known_repair_files=$knownRepairFiles}
 # Keep the outer ZIP layout compatible with the 0.1.2+ updater. Only our
-# plugin is stored as data. The community loader is supplied by the player.
+# plugin is included by default. A private test build can add the original ZIP.
 if(!$LoaderBinaryPath){$LoaderBinaryPath=Join-Path $root 'build\StarSketch.dll'}
 if(!(Test-Path -LiteralPath $LoaderBinaryPath -PathType Leaf)){throw 'Build the matching StarSketch.dll with ./build.ps1 -LoaderTrial first.'}
 $plugin=[IO.File]::ReadAllBytes($LoaderBinaryPath)
@@ -94,6 +94,18 @@ if($CompatibilityBinaryPath){
  $checksum=(Get-FileHash -LiteralPath $compatibility).Hash.ToLowerInvariant()
  [IO.File]::WriteAllText((Join-Path $stage 'StarSketch-Compat.sha256'),$checksum+[Environment]::NewLine,[Text.Encoding]::ASCII)
  $archiveStem='StarSketch-'+$Version+'-compat-installer'
+}
+if($LocalLoaderArchive){
+ # https://www.nexusmods.com/orderofthesinkingstar/mods/3 requests no bundling.
+ # Keep private builds separate from the release asset names and updater.
+ if($CompatibilityBinaryPath){throw 'Choose either the legacy overlay or the local Mod Loader build.'}
+ $sourceZip=Get-Item -LiteralPath $LocalLoaderArchive
+ if($sourceZip.Length -ne 24118 -or (Get-FileHash -LiteralPath $sourceZip.FullName).Hash -ne '415c92f4a568d0d2995d988c7c5a783bd11d9291ed1355d7a80a9fa52a717b06'){
+  throw 'Expected the verified original DLL Mod Loader v1.0.1 ZIP.'
+ }
+ $package.local_loader_zip=[Convert]::ToBase64String([IO.File]::ReadAllBytes($sourceZip.FullName))
+ $archiveStem='StarSketch-'+$Version+'-local-installer'
+ Write-Warning 'Private local test only. Do not distribute the bundled community loader without permission.'
 }
 [IO.File]::WriteAllText((Join-Path $payload 'StarSketch-package.json'),($package | ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
 foreach($name in @('StarSketch-Setup.ps1','StarSketch.Installer.psm1','StarSketch-安装卸载.cmd')){Copy-Item -LiteralPath (Join-Path $root ('installer\'+$name)) -Destination (Join-Path $stage $name)}

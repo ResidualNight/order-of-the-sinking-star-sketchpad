@@ -33,7 +33,7 @@ An in-game sketchpad for **[Order of the Sinking Star](https://store.steampowere
 
 如果左下角没有提示，请让游戏停在主菜单，点击安装器的「定位运行中的游戏」。出现 `SS-LOAD-003` 时，点击「复制诊断信息」反馈给作者。没有日志也可以复制。
 
-在带有「普通版无法使用？」按钮的安装器中，普通版重启后仍有问题时，可从此入口切换。检测到 `SS-LOAD-003` 时入口改为「切换到兼容版…」。请退出游戏，按三次提示分别确认。需要另行下载 [DLL Mod Loader v1.0.1](https://www.nexusmods.com/orderofthesinkingstar/mods/3?tab=files) 的原 ZIP，已有匹配加载器时直接复用。切换会删除普通版 `dxgi.dll`，安装兼容插件。点「检查目录」后可选「恢复普通版」。
+在带有「普通版无法使用？」按钮的安装器中，普通版重启后仍有问题时，可从此入口切换。检测到 `SS-LOAD-003` 时入口改为「切换到兼容版…」。请退出游戏，按三次提示分别确认。显示「已内置 Mod Loader」时，安装器会自动校验并安装加载器。其他版本按提示选择 [DLL Mod Loader v1.0.1](https://www.nexusmods.com/orderofthesinkingstar/mods/3?tab=files) 的原 ZIP，已有匹配加载器时直接复用。切换会删除普通版 `dxgi.dll`，安装兼容插件。点「检查目录」后可选「恢复普通版」。
 
 安装器打开时自动从本项目 GitHub Release 检查新版，也可点击“检查插件更新”。发现新版会询问是否更新；选择“是”后自动下载、校验并更新，选择“否”不改动安装。测试版更新也会被识别，版本相同或更旧时不覆盖。
 

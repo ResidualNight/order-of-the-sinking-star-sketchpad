@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([Parameter(Mandatory)][string]$InstallerArchive,[Parameter(Mandatory)][string]$LoaderArchive,[string]$WorkRoot=$env:TEMP)
+param([Parameter(Mandatory)][string]$InstallerArchive,[string]$LoaderArchive,[string]$UpdateArchive,[string]$WorkRoot=$env:TEMP)
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -41,7 +41,9 @@ function Ordinary {Install-StarSketch $game $payload $bundle|Out-Null}
 function Change {Invoke-StarSketchModeChange $game $bundle $answer $selectZip}
 $script:reject=0;$script:questions=[Collections.Generic.List[string]]::new()
 $answer={param($caption,$text)$script:questions.Add("$caption $text");return $script:questions.Count -ne $script:reject}
-$selectZip={$LoaderArchive}
+$embedded=[bool]$package.PSObject.Properties['local_loader_zip']
+if(!$embedded -and !$LoaderArchive){throw 'This installer needs -LoaderArchive for tests.'}
+$selectZip={if($embedded){throw 'Bundled installer unexpectedly requested a loader ZIP'};return $LoaderArchive}
 & $module {
  $script:RunningGameProbe={$false}
  $script:systemOnly=$false
@@ -63,8 +65,20 @@ foreach($i in 1..3){
 }
 $script:reject=0
 Check ($questions[0].Contains('没有检测到') -and $questions[2].Contains('删除普通版 dxgi.dll')) 'manual path explains removal'
-Check ((Invoke-StarSketchModeChange $game $bundle $answer {return $null}).cancelled) 'cancel file choice'
-Refuse {Invoke-StarSketchModeChange $game $bundle $answer {$InstallerArchive}} 'SS-INSTALL-042'
+if($embedded){
+ Check ($questions[2].Contains('自动安装已校验的内置 Mod Loader')) 'bundled final prompt'
+ $meta=Join-Path $payload 'StarSketch-package.json'
+ $originalMeta=[IO.File]::ReadAllBytes($meta)
+ try{
+  $bad=[IO.File]::ReadAllText($meta).Replace($package.local_loader_zip,'QUJD')
+  [IO.File]::WriteAllText($meta,$bad,[Text.UTF8Encoding]::new($false))
+  Refuse {Change} 'SS-INSTALL-042'
+  Check ((Digest $game) -eq $before) 'corrupt bundle leaves ordinary installation intact'
+ }finally{[IO.File]::WriteAllBytes($meta,$originalMeta)}
+}else{
+ Check ((Invoke-StarSketchModeChange $game $bundle $answer {return $null}).cancelled) 'cancel file choice'
+ Refuse {Invoke-StarSketchModeChange $game $bundle $answer {$InstallerArchive}} 'SS-INSTALL-042'
+}
 & $module {$script:RunningGameProbe={$true}}
 Refuse {Change} 'SS-INSTALL-019'
 & $module {$script:RunningGameProbe={$false}}
@@ -123,6 +137,13 @@ Check ($questions.Count -eq 3 -and $questions[0].Contains('检测到 SS-LOAD-003
 Check ($changed.installation -eq 'loader' -and !(Exists 'dxgi.dll') -and (Exists 'winmm.dll') -and (Exists 'ssmods\StarSketch.dll')) 'exactly one active entry'
 Check-Receipt 16
 Check ((Get-StarSketchStatus $game $package -CheckLoad).installation -eq 'loader') 'detect loader'
+if($embedded){
+ Check ((Get-FileHash -LiteralPath (FileAt 'winmm.dll')).Hash -eq '6ba0ce7b05d800fd67cdcf3d2187a959e217cbefff445250ab9e988fb93cc7ab') 'verified community loader identity'
+ [IO.File]::Move((FileAt 'winmm.dll'),(Join-Path $run 'missing-loader.bin'))
+ Ordinary
+ Check-Receipt 16
+ Check ((Exists 'winmm.dll') -and !(Exists 'dxgi.dll')) 'offline repair restores owned loader only'
+}
 $existing=Join-Path $run 'existing.bin'
 Copy-Item -LiteralPath (FileAt 'winmm.dll') -Destination $existing
 Test-Rollback
@@ -141,7 +162,8 @@ function Mock-Asset([string]$Path){
  $downloads[$address]=$asset.FullName
  return [pscustomobject]@{name=$asset.Name;size=$asset.Length;state='uploaded';browser_download_url=$address;digest='sha256:'+(Get-FileHash -LiteralPath $Path).Hash.ToLowerInvariant()}
 }
-$offer=[pscustomobject]@{available=$true;tag=$tag;version=$package.version;archive=Mock-Asset $InstallerArchive;receipt=Mock-Asset (Join-Path (Split-Path -Parent $InstallerArchive) ([IO.Path]::GetFileNameWithoutExtension($InstallerArchive)+'-manifest.json'))}
+if(!$UpdateArchive){$UpdateArchive=$InstallerArchive}
+$offer=[pscustomobject]@{available=$true;tag=$tag;version=$package.version;archive=Mock-Asset $UpdateArchive;receipt=Mock-Asset (Join-Path (Split-Path -Parent $UpdateArchive) ([IO.Path]::GetFileNameWithoutExtension($UpdateArchive)+'-manifest.json'))}
 & $module {
  param($files)
  $script:downloads=$files

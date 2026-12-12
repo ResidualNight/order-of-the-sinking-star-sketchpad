@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([Parameter(Mandatory)][string]$InstallerArchive,[Parameter(Mandatory)][string]$LoaderArchive,[string]$WorkRoot=$env:TEMP)
+param([Parameter(Mandatory)][string]$InstallerArchive,[string]$LoaderArchive,[string]$WorkRoot=$env:TEMP)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=Join-Path $WorkRoot ('ml-ui-'+[guid]::NewGuid().ToString('N').Substring(0,8))
@@ -27,6 +27,7 @@ $test=@'
    $install.PerformClick()
    if(!(Test-Path -LiteralPath (Join-Path $pathBox.Text 'dxgi.dll'))){throw $status.Text}
    if(!$mode.Visible -or !$mode.Enabled -or $mode.Text -ne '普通版无法使用？' -or $mode.Right -gt $tools.ClientSize.Width -or $mode.Left -lt $loaderLink.Right){throw 'Manual control unavailable or clipped'}
+   if($bundledLoader -and $loaderLink.Text -ne '已内置 Mod Loader'){throw 'Missing bundled label'}
    $snapshot=[Drawing.Bitmap]::new($form.Width,$form.Height)
    $form.DrawToBitmap($snapshot,$form.ClientRectangle)
    $snapshot.Save((Join-Path $PSScriptRoot 'ui.png'),[Drawing.Imaging.ImageFormat]::Png)

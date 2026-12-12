@@ -51,6 +51,8 @@ try{
  $tools.Controls.Add($github,0,0);$layout.Controls.Add($tools,0,7)
  $hasLoader=[bool]$script:package.PSObject.Properties['loader_plugin']
  $loaderLink=[Windows.Forms.LinkLabel]::new();$loaderLink.Text='下载 Mod Loader';$loaderLink.LinkColor=$gold;$loaderLink.VisitedLinkColor=$gold;$loaderLink.AutoSize=$true;$loaderLink.Anchor='Right';$loaderLink.Margin=[Windows.Forms.Padding]::new(4,0,20,0);$loaderLink.Visible=$hasLoader
+ $bundledLoader=[bool]$script:package.PSObject.Properties['local_loader_zip']
+ if($bundledLoader){$loaderLink.Text='已内置 Mod Loader';$loaderLink.AccessibleName='已内置 Mod Loader v1.0.1，查看作者页面'}
  $mode=New-Action '普通版无法使用？' 195;$mode.Anchor='Right';$mode.Visible=$hasLoader
  $tools.Controls.Add($loaderLink,1,0);$tools.Controls.Add($mode,2,0)
  function Set-ModeLabel($Result){
@@ -200,7 +202,7 @@ try{
  $loaderUrl='https://www.nexusmods.com/orderofthesinkingstar/mods/3?tab=files'
  $loaderLink.Add_LinkClicked({
   try{$start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$loaderUrl;$start.UseShellExecute=$true;[void][Diagnostics.Process]::Start($start)}
-  catch{$status.Text="请用浏览器打开 $loaderUrl 下载 DLL Mod Loader v1.0.1，保留 ZIP 无需解压。"}
+  catch{$status.Text="Mod Loader v1.0.1 作者页面 $loaderUrl"}
  })
  $mode.Add_Click({
   if($script:busy){return}

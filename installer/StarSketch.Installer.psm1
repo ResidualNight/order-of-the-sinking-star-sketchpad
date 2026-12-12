@@ -580,12 +580,24 @@ function Get-StarSketchPluginBytes($Package){
   }finally{$stream.Dispose()}
  }catch{throw '[SS-INSTALL-043] 无法读取兼容版组件，请重新完整解压安装器。'}
 }
-function Read-StarSketchLoaderZip([string]$Archive){
- Assert-StarSketchPlainPath $Archive
+function Read-StarSketchLoaderZip([string]$Archive,$Bundled=$null){
+ Add-Type -AssemblyName System.IO.Compression
  Add-Type -AssemblyName System.IO.Compression.FileSystem
+ $memory=$null
  try{
-  if((Get-Item -LiteralPath $Archive).Length -gt 8MB){throw 'oversized'}
-  $zip=[IO.Compression.ZipFile]::OpenRead($Archive)
+  if($null -ne $Bundled){
+   if($Bundled.Value -isnot [string] -or $Bundled.Value.Length -gt 32768){throw 'invalid embedded ZIP'}
+   $bytes=[Convert]::FromBase64String($Bundled.Value)
+   $sha=[Security.Cryptography.SHA256]::Create()
+   try{$digest=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
+   if($digest -ne '415c92f4a568d0d2995d988c7c5a783bd11d9291ed1355d7a80a9fa52a717b06'){throw 'wrong ZIP'}
+   $memory=[IO.MemoryStream]::new($bytes,$false)
+   $zip=[IO.Compression.ZipArchive]::new($memory,[IO.Compression.ZipArchiveMode]::Read)
+  }else{
+   Assert-StarSketchPlainPath $Archive
+   if((Get-Item -LiteralPath $Archive).Length -gt 8MB){throw 'oversized'}
+   $zip=[IO.Compression.ZipFile]::OpenRead($Archive)
+  }
   try{
    $items=@($zip.Entries | Where-Object FullName -ieq 'winmm.dll')
    if($items.Count -ne 1 -or $items[0].Length -ne 49664){throw 'invalid entry'}
@@ -596,7 +608,10 @@ function Read-StarSketchLoaderZip([string]$Archive){
    if($hash -cne $script:LoaderHash){throw 'wrong loader'}
    return ,$data
   }finally{$zip.Dispose()}
- }catch{throw '[SS-INSTALL-042] 请选择 Nexus Mods 的 DLL Mod Loader v1.0.1 原始 ZIP。加载器校验未通过，未安装。'}
+ }catch{
+  if($null -ne $Bundled){throw '[SS-INSTALL-042] 内置 Mod Loader 校验失败，请重新解压完整安装包。未修改游戏文件。'}
+  throw '[SS-INSTALL-042] 请选择 Nexus Mods 的 DLL Mod Loader v1.0.1 原始 ZIP。加载器校验未通过，未安装。'
+ }finally{if($memory){$memory.Dispose()}}
 }
 function Test-StarSketchOtherMods([string]$Root){
  $folder=Join-Path $Root 'ssmods'
@@ -666,10 +681,16 @@ function Invoke-StarSketchModeChange([string]$GameDirectory,[string]$Bundle,[scr
    $action='复用已有的 winmm.dll，卸载时保留它。'
   }else{
    if(Test-StarSketchOtherMods $root){throw '[SS-INSTALL-046] ssmods 中已有其他插件或链接。为避免启用未知插件，请先自行检查。'}
-   $archive=& $PickLoader
-   if(!$archive){return $cancel}
-   $plan.loaderBytes=Read-StarSketchLoaderZip $archive
-   $action='安装已校验的社区加载器 winmm.dll。'
+   $bundled=$package.PSObject.Properties['local_loader_zip']
+   if($bundled){
+    $plan.loaderBytes=Read-StarSketchLoaderZip -Bundled $bundled
+    $action='自动安装已校验的内置 Mod Loader v1.0.1（winmm.dll）。'
+   }else{
+    $archive=& $PickLoader
+    if(!$archive){return $cancel}
+    $plan.loaderBytes=Read-StarSketchLoaderZip $archive
+    $action='安装已校验的社区加载器 winmm.dll。'
+   }
   }
   if((& $Confirm '3/3 · 删除普通版并启用兼容版' "游戏目录$nl$root$nl${nl}删除普通版 dxgi.dll，安装 ssmods\StarSketch.dll。$nl$action${nl}共用资源和管理器更新至 $($package.version)，保留存档和偏好。以后可恢复普通版。$nl${nl}确认切换吗？") -ne $true){return $cancel}
  }else{
@@ -726,9 +747,14 @@ function Invoke-StarSketchInstall([string]$GameDirectory,[string]$PayloadDirecto
   if(!$wasLoader){$retire=@('dxgi.dll')}
   $plan.Add([pscustomobject]@{path=$script:PluginPath;bytes=(Get-StarSketchPluginBytes $package);sha256=$package.loader_plugin.sha256})
   if(!$loaderPresent){
-   if(!$SwitchPlan -or !$SwitchPlan.loaderBytes){throw '[SS-INSTALL-042] 缺少加载器，请恢复普通版后重新选择社区 ZIP。'}
+   $loaderBytes=if($SwitchPlan){,$SwitchPlan.loaderBytes}
+   elseif($wasLoader -and $registeredHashes.ContainsKey('winmm.dll') -and $package.PSObject.Properties['local_loader_zip']){
+    # Repair only a loader previously installed and owned by this manager.
+    ,(Read-StarSketchLoaderZip -Bundled $package.PSObject.Properties['local_loader_zip'])
+   }
+   if(!$loaderBytes){throw '[SS-INSTALL-042] 缺少加载器，请恢复普通版后重新切换到兼容版。'}
    if(Test-StarSketchOtherMods $root){throw '[SS-INSTALL-046] 发现其他插件或链接，已停止。'}
-   $plan.Add([pscustomobject]@{path='winmm.dll';bytes=$SwitchPlan.loaderBytes;sha256=$script:LoaderHash})
+   $plan.Add([pscustomobject]@{path='winmm.dll';bytes=$loaderBytes;sha256=$script:LoaderHash})
   }elseif($registeredHashes.ContainsKey('winmm.dll')){
    $plan.Add([pscustomobject]@{path='winmm.dll';source=$loaderPath;sha256=$script:LoaderHash})
   }
