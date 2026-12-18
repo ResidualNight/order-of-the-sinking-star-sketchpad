@@ -34,6 +34,7 @@ class GameGridReader {
  LevelIdentity pickerLevel;bool picking=false;
  bool settleCamera=false;GridStability stability;
  uintptr_t image=0,manager=0,managerRva=GameLayouts[0].managerRva;
+ int64_t settingsSize=GameLayouts[0].settingsSize;
  bool checked=false,supported=false,adaptiveManager=false,heightOverride=false,rejectedCameraOrientation=false;
  float width=0,height=0,forcedZ=1;uint64_t started=0,lastScan=0;
  CameraScanStats scanStats;

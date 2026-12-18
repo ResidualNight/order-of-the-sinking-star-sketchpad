@@ -77,6 +77,20 @@ struct Fixture {
    pattern(image,Normal+70,{0x49,0x8b,0x85,0x40,5,0,0,0x4a,0x8b,0x1c,0xf8});
    put(image,Link+3,int32_t(0xb744d0-Link-7));put(image,0xb69600,uintptr_t(0));put(image,0xb744d0,root());
    put(image,Gate+10,int32_t(0xb75848-Gate-14));
+  }else if(profile==4){
+   // 27423988: RSI manager, RBX camera index, larger Settings.
+   pattern(image,Gate,{0x48,0x8d,0xae});
+   put(image,Gate+10,int32_t(0xb82778-Gate-14));
+   pattern(image,Normal,{0x4c,0x89,0x64,0x24,0x70,0x48,0x83,0xbe,0x38,5,0,0,0,0x0f,0x8e,0,0,0,0,
+                         0x31,0xdb,0x4c,0x8d,0x35,0,0,0,0,0x4c,0x8d,0xa4,0x24,0x10,0x0a,0,0,0xeb,0x1e});
+   pattern(image,Normal+52,{0x48,0xff,0xc3,0x48,0x3b,0x9e,0x38,5,0,0,0x0f,0x8d,0,0,0,0,
+                            0x48,0x8b,0x86,0x40,5,0,0,0x4c,0x8b,0x3c,0xd8});
+   put(image,Normal+15,int32_t(160-19));put(image,Normal+64,int32_t(160-68));
+   pattern(image,Frozen-15,{0x0f,0x13,0x86,0x98,0x3d,0,0,0xf3,0x0f,0x11,0x96,0xa0,0x3d,0,0,
+                           0x48,0x8b,0x06,0x48,0x83,0xc0,0xfb,0x48,0x83,0xf8,0x14,0x0f,0x87,0,0,0,0});
+   put(image,Link+3,int32_t(0xb81778-Link-7));put(image,0xb69600,uintptr_t(0));put(image,0xb81778,root());
+   put(image,0xb00500+8,int64_t(1336));put(image,0xb01000+1296,int64_t(0));
+   put(image,0xb01000+1304,int64_t(7));put(image,0xb01000+1312,base()+0xb00700);
   }
  }
 };
@@ -90,6 +104,7 @@ void verifyFile(const char* filename){
  assert(reader.discover(readMemory,base,0));
  auto expected=reader.discovered();
  if(expected.managerSlot-base==0xb6cd58)assert(expected.mode-base==0xb6d9b0&&expected.cameras==0x538);
+ if(expected.managerSlot-base==0xb81778)assert(expected.mode-base==0xb82778&&expected.cameras==0x538&&expected.evidence.size()==6);
  assert(reader.discover(readMemory,base,expected.managerSlot-base)&&reader.discovered().mode==expected.mode);
  std::cout<<"Actual scene layout: manager=0x"<<std::hex<<expected.managerSlot-base<<" mode=0x"<<expected.mode-base<<std::dec<<"\n";
  for(const auto& known:GameLayouts)if(known.managerRva==expected.managerSlot-base){
@@ -216,6 +231,23 @@ void checkSceneCamera(const char* filename){
  std::memcpy(current->image.data()+duplicate,current->image.data()+shifted,29);
  put(current->image,duplicate+13,int32_t(Fixture::Normal+160-duplicate-17));
  assert(!reader.discover(readMemory,current->base(),0));
+ auto december=std::make_unique<Fixture>(4);
+ const auto* build=knownGameLayout("ce1354b2da55db9c45c16c479de39c3b0857eed1f1dae07a43f61249259d16be");
+ assert(build&&build->managerRva==0xb81778&&build->settingsSize==1336);
+ assert(!reader.discover(readMemory,december->base(),0xb6cd58));
+ assert(reader.discover(readMemory,december->base(),build->managerRva)&&reader.sample(readMemory,december->root(),result));
+ assert(reader.discovered().mode==december->base()+0xb82778&&reader.discovered().evidence.size()==6);
+ for(const auto& e:reader.discovered().evidence)for(size_t i=0;i<e.bytes.size();++i){
+  auto& byte=december->image[e.address-december->base()+i];byte^=1;assert(!reader.sample(readMemory,december->root(),result));byte^=1;
+ }
+ for(auto at:{Fixture::Normal+37,Fixture::Normal+58,Fixture::Normal+64,Fixture::Normal+71,Fixture::Normal+78,Fixture::Frozen-12}){
+  december->image[at]^=1;assert(!reader.discover(readMemory,december->base(),0));december->image[at]^=1;
+ }
+ std::memcpy(december->image.data()+0x1a00,f->image.data()+Fixture::Gate,33);
+ assert(!reader.discover(readMemory,december->base(),0));std::fill_n(december->image.begin()+0x1a00,33,0xcc);
+ camera=gameCameraFixture();checkSceneCameraReaderFixture(december->base(),&camera,pose,build->managerRva);
+ camera=gameCameraFixture();checkSceneCameraWorker(december->base(),&camera,build->managerRva);
+ checkUnknownSceneWorker(december->base(),Fixture::Normal+37);
  verifyFile(filename);
  std::cout<<"PASS: scene pose projection vs captured matrix, source/map guards, six code proofs, layout ambiguity/conflicts and original fallback\n";
 }

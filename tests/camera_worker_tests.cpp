@@ -8,7 +8,9 @@ using namespace sketch;
 namespace sketch {
 struct GameGridWorkerTestAccess {
  static void fixture(GameGridWorker& worker,uintptr_t* managerSlot,CameraFrame* camera,bool verified=true,uintptr_t managerRva=0xb69600){
-  auto& reader=worker.levelReader;reader.checked=true;reader.supported=verified;reader.managerRva=managerRva;reader.image=reinterpret_cast<uintptr_t>(managerSlot)-managerRva;
+  auto& reader=worker.levelReader;
+  for(const auto& layout:GameLayouts)if(layout.managerRva==managerRva){reader.selectLayout(reinterpret_cast<uintptr_t>(managerSlot)-managerRva,&layout);break;}
+  assert(reader.supported&&reader.managerRva==managerRva);reader.supported=verified;
   reader.candidates.clear();if(camera)reader.candidates={{reinterpret_cast<uintptr_t>(camera),camera->frame(),camera->f[211],camera->sourceType()}};
  }
  static bool idle(const GameGridWorker& worker){return worker.idle();}

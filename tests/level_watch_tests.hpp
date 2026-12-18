@@ -18,17 +18,20 @@ inline void checkLevelWatch(){
  LevelIdentity a;
  for(const auto& layout:GameLayouts){assert(knownGameLayout(layout.sha256)==&layout);
  assert(std::string(gameLayoutName(layout.managerRva))==layout.name);
+ const bool updated=layout.managerRva==0xb81778;
+ const uintptr_t nameOffset=updated?1304:1296;
+ assert(layout.settingsSize==(updated?1336:1320));
  auto fixture=[&](){Memory m;m.managerRva=layout.managerRva;uintptr_t manager=0x200000,entity=0x300000,type=0x400000,list=0x210000,typenameAt=0x410000,nameAt=0x420000;
-  m.zero(manager+0xdd0,24);m.zero(entity,1320);m.zero(type,32);m.put(uintptr_t(0x100000+m.managerRva),manager);
+  m.zero(manager+0xdd0,24);m.zero(entity,layout.settingsSize);m.zero(type,32);m.put(uintptr_t(0x100000+m.managerRva),manager);
   m.put(manager+0xdd0,int64_t(1));m.put(manager+0xdd8,list);m.put(manager+0xde0,int64_t(1));m.put(list,entity);
   m.put(entity+240,manager);m.put(entity+256,uint32_t(51380225));m.put(entity+264,type);
-  m.put(type,uint32_t(7));m.put(type+8,int64_t(1320));m.put(type+16,int64_t(8));m.put(type+24,typenameAt);for(size_t i=0;i<8;++i)m.put(typenameAt+i,"Settings"[i]);
+  m.put(type,uint32_t(7));m.put(type+8,layout.settingsSize);m.put(type+16,int64_t(8));m.put(type+24,typenameAt);for(size_t i=0;i<8;++i)m.put(typenameAt+i,"Settings"[i]);
   m.put(entity+816,int64_t(12));m.put(entity+824,int64_t(9));m.put(entity+832,int64_t(108));m.put(entity+844,int32_t(-1));m.put(entity+848,int32_t(2));m.put(entity+852,int32_t(-1));
-  std::string name="torc_blocked";m.put(entity+1296,int64_t(name.size()));m.put(entity+1304,nameAt);for(size_t i=0;i<name.size();++i)m.put(nameAt+i,name[i]);return m;
+  std::string name="torc_blocked";m.put(entity+nameOffset,int64_t(name.size()));m.put(entity+nameOffset+8,nameAt);for(size_t i=0;i<name.size();++i)m.put(nameAt+i,name[i]);return m;
  };
- auto read=[](Memory& m,LevelIdentity& result){return readValidatedLevel([&](uintptr_t p,void* b,size_t n){return m.read(p,b,n);},0x100000,result,m.managerRva);};
+ auto read=[&](Memory& m,LevelIdentity& result){return readValidatedLevel([&](uintptr_t p,void* b,size_t n){return m.read(p,b,n);},0x100000,result,m.managerRva,layout.settingsSize);};
  auto memory=fixture();assert(read(memory,a)&&a.valid()&&a.columns==12&&a.rows==9&&a.settingsId==51380225&&a.name=="torc_blocked"&&a.corner[0]==-1);
- for(int kind=0;kind<13;++kind){auto bad=fixture();switch(kind){
+ for(int kind=0;kind<14;++kind){auto bad=fixture();switch(kind){
   case 0:bad.put(0x300000+240,uintptr_t(0x500000));break;
   case 1:bad.put(0x400000,uint32_t(6));break;
   case 2:bad.put(0x400000+8,int64_t(1321));break;
@@ -36,12 +39,14 @@ inline void checkLevelWatch(){
   case 4:bad.put(0x300000+280,uint8_t(1));break;
   case 5:bad.put(0x300000+832,int64_t(109));break;
   case 6:bad.put(0x300000+816,int64_t(2049));break;
-  case 7:bad.put(0x300000+1296,int64_t(0));break;
-  case 8:bad.put(0x300000+1296,int64_t(129));break;
+  case 7:bad.put(0x300000+nameOffset,int64_t(0));break;
+  case 8:bad.put(0x300000+nameOffset,int64_t(129));break;
   case 9:bad.put(0x420000,char('\0'));break;
   case 10:bad.put(0x200000+0xde0,int64_t(0));break;
   case 11:bad.bytes.erase(0x420000+2);break;
   case 12:bad.drift=true;break;
+  case 13:{auto other=updated?1296:1304;bad.put(0x400000+8,int64_t(updated?1320:1336));
+   bad.put(0x300000+other,int64_t(12));bad.put(0x300000+other+8,uintptr_t(0x420000));break;}
  }LevelIdentity untouched=a;assert(!read(bad,untouched)&&untouched==a);}
  }
  LevelWatch watch;assert(watch.due(0)&&!watch.due(199)&&watch.due(200));

@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.5',
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.6',
     [string]$BinaryPath,
     [string]$ToolchainPath,
     [string]$OutputDirectory
@@ -42,6 +42,6 @@ try{
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$entryName,[IO.Compression.CompressionLevel]::Optimal) | Out-Null
     }
 }finally{$zip.Dispose();$stream.Dispose()}
-$manifest=[ordered]@{version=$Version;archive=[IO.Path]::GetFileName($archive);archive_sha256=(Get-FileHash -LiteralPath $archive).Hash.ToLower();dll_sha256=(Get-FileHash -LiteralPath $BinaryPath).Hash.ToLower();game_exe_sha256='69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64a6ae8'}
+$manifest=[ordered]@{version=$Version;archive=[IO.Path]::GetFileName($archive);archive_sha256=(Get-FileHash -LiteralPath $archive).Hash.ToLower();dll_sha256=(Get-FileHash -LiteralPath $BinaryPath).Hash.ToLower();game_exe_sha256='ce1354b2da55db9c45c16c479de39c3b0857eed1f1dae07a43f61249259d16be'}
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory ('StarSketch-'+$Version+'-manifest.json')) -Encoding UTF8
 Write-Output $archive

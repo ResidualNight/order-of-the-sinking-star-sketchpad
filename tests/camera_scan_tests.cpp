@@ -16,7 +16,11 @@ struct GameGridReaderTestAccess {
   reader.candidates={{reinterpret_cast<uintptr_t>(camera),camera->frame(),camera->f[211]}};
  }
  static void append(GameGridReader& reader,CameraFrame* camera){reader.candidates.push_back({reinterpret_cast<uintptr_t>(camera),camera->frame(),camera->f[211]});}
- static void sceneImage(GameGridReader& reader,uintptr_t image,CameraFrame* camera,uintptr_t managerRva){reader.managerRva=managerRva;reader.checked=true;reader.supported=true;reader.image=image;reader.candidates={{reinterpret_cast<uintptr_t>(camera),camera->frame(),camera->f[211]}};}
+ static void sceneImage(GameGridReader& reader,uintptr_t image,CameraFrame* camera,uintptr_t managerRva){
+  for(const auto& layout:GameLayouts)if(layout.managerRva==managerRva){reader.selectLayout(image,&layout);break;}
+  assert(reader.supported&&reader.managerRva==managerRva);
+  reader.candidates={{reinterpret_cast<uintptr_t>(camera),camera->frame(),camera->f[211]}};
+ }
  static void preferOriginal(GameGridReader& reader){reader.preferScene=false;}
  static void settle(GameGridReader& reader){reader.settleCamera=true;reader.preferScene=true;}
  static void elapsed(GameGridReader& reader,uint64_t ms){reader.started=GetTickCount64()-ms;reader.lastScan=GetTickCount64();}

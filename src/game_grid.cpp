@@ -43,7 +43,7 @@ bool GameGridReader::readLevel(){
  if(adaptiveManager&&!sceneReader.current(read))return fail(ErrorId::EntityManagerUnavailable);
  if(!get(image+managerRva,manager)||!manager)return fail(ErrorId::EntityManagerUnavailable);
  std::vector<uintptr_t> settings;if(!pointerArray(manager+0xdd0,4,settings))return fail(ErrorId::SettingsArrayUnavailable);
- uintptr_t selected=0;for(auto p:settings){uintptr_t owner=0;if(get(p+240,owner)&&owner==manager&&typeMatches(p,"Settings",1320)){selected=p;break;}}
+ uintptr_t selected=0;for(auto p:settings){uintptr_t owner=0,type=0;if(get(p+240,owner)&&owner==manager&&get(p+264,type)&&settingsNameOffset(read,type,settingsSize)){selected=p;break;}}
  struct Gridlike{int64_t x,y,count;uint8_t wrapping,pad[3];int32_t corner[3];}g{};
  if(!selected||!get(selected+816,g)||g.x<1||g.y<1||g.x>2048||g.y>2048||g.count!=g.x*g.y)return fail(ErrorId::SettingsGridInvalid);
  columns=int(g.x);rows=int(g.y);actors.clear();std::vector<uintptr_t> guys;
@@ -224,17 +224,19 @@ std::string GameGridReader::scanDiagnostic()const{
 }
 void GameGridReader::selectLayout(uintptr_t module,const GameLayout* known){
  image=module;checked=true;supported=known!=nullptr;
- if(known){managerRva=known->managerRva;return;}
+ const auto& base=known?*known:GameLayouts[0];
+ managerRva=base.managerRva;settingsSize=base.settingsSize;adaptiveManager=false;
+ if(known)return;
  // Retain the guarded legacy stack path when scene discovery is unavailable.
  adaptiveManager=sceneReader.discover(read,image,0);
- if(adaptiveManager)managerRva=sceneReader.discovered().managerSlot-image;
+ if(adaptiveManager){managerRva=sceneReader.discovered().managerSlot-image;settingsSize=0;}
 }
 void GameGridReader::verifyBuild(){
  if(!checked)selectLayout(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)),fingerprint());
 }
 bool GameGridReader::readCurrentLevel(LevelIdentity& identity){
  verifyBuild();
- return (!adaptiveManager||sceneReader.current(read))&&readValidatedLevel(read,image,identity,managerRva);
+ return (!adaptiveManager||sceneReader.current(read))&&readValidatedLevel(read,image,identity,managerRva,settingsSize);
 }
 bool GameGridReader::begin(float w,float h,bool overrideHeight,float z){
  cancelPicking();
