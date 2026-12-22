@@ -12,10 +12,23 @@
 #include "pad_bindings.hpp"
 #include <string>
 #include <set>
+#include <deque>
 #include <memory>
 namespace sketch {
 class App {
 public:
+ // Only coop is persistent. The presentation state and trails belong to this session.
+ bool coop=false, coopPaused=false, coopPanel=false, coopHidden=false, coopLaser=false;
+ bool coopBypassed=false;
+ double toolbarUntil=0;
+ struct Trail {std::vector<Point> points; double release=-1;};
+ std::deque<Trail> trails;
+ void setCoop(bool enabled);
+ void coopBar(float w,float h);
+ void laserOverlay(ImDrawList* dl);
+ bool laserInput(Point p,bool available,bool erase);
+ void releaseLaser();
+ bool freeKey(ImGuiKey key)const;
  // Persistent input preferences; no pointer, focus, marks or grid is serialized.
  int padUiMode=0;bool padEntryEnabled=true;float padSpeed=1,padWheelScale=.8f,padWheelOpacity=1;
  bool padNavBusy=false;bool padLayout=false,padOpening=false,padUsed=false,padPointer=false,padReady=false,padQuick=false,padEraseTool=false,padConfirmClear=false;

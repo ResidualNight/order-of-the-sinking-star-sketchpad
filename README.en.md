@@ -71,7 +71,16 @@ Always exit the game before installing, updating, or uninstalling with either me
 
 Usable candidate grids are adopted automatically. Use **网格精调** (Grid fine tuning) to choose stretch, centered letterboxing or centered cropping; changes apply immediately. Scene cameras also let you select the actual game-image aspect, while the original method uses the internal aspect it reads. For a centered 2560×1440 image inside a 2560×1600 window, select 16:9 and **居中黑边** (Centered letterboxing). Black bars are not detected automatically. Changing aspect or fit rebuilds the grid and resets lower-level fine tuning, so select the mapping before adjusting spacing. Mapping and geometry remain session-only.
 
-### Controller controls
+### Local co-op
+
+One player controls the game with an XInput controller while another annotates the same screen with a mouse. Solo is the default. Press **F8** or choose **双人协作** on the mouse panel. The mode is saved. In co-op the game receives the controller directly, including LT + RT. Use a standard controller layout since keyboard and mouse mappings can still activate drawing shortcuts.
+
+- **E** (or your toggle binding) shows or hides the toolbar. Hover at the bottom center after auto-hide. Choose **更多** for the full panel.
+- **L** toggles the laser. Trails fade within two seconds of release and do not affect undo history. **B** selects the pen.
+- **Esc** dismisses panels or cancels a stroke first, then pauses drawing. Resume with your toggle binding. **F8** or **单人** returns to solo.
+- Existing bindings take precedence over F8 and L. Use the buttons if needed. Marks remain screen-fixed.
+
+### Controller controls (solo)
 
 Press **LT + RT together** to open the sketchpad, then release both triggers. Automatic UI mode follows the opening device and keeps that layout for the session; settings can force either layout. Trigger entry can be disabled. When enabled, individual game triggers incur about 180ms of chord detection delay.
 
@@ -113,7 +122,7 @@ These are the default keyboard bindings for version 0.3.6. The former numbered-s
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Esc | Cancel the current stroke or camera selection, or return to the game |
 
-The main panel contains the tools, shared color swatches, grid detection, and temporary camera selection. Sizes, widths, opacity, and custom colors are under **键位与设置** (Key bindings & settings). The **网格精调** (Fine-tune grid) section appears on the main panel only while **网格与吸附** (Grid & snapping) is enabled. No F1–F12 keys are assigned by default. Key bindings & settings lets you rebind entering/leaving drawing mode, tools, camera selection, clear, undo, redo, and hold-to-erase. Single keys, Ctrl/Alt/Shift combinations, F1–F12, and two ordinary-key chords are supported. A single-key binding is confirmed when the key is released. Esc remains reserved for cancellation and closing; conflicting bindings do not overwrite existing ones. Erase can use a keyboard key or the right/middle mouse button.
+The main panel contains the tools, shared color swatches, grid detection, and temporary camera selection. Sizes, widths, opacity, and custom colors are under **键位与设置** (Key bindings & settings). The **网格精调** (Fine-tune grid) section appears on the main panel only while **网格与吸附** (Grid & snapping) is enabled. F8 switches co-op modes unless already bound. Key bindings & settings lets you rebind entering/leaving drawing mode, tools, camera selection, clear, undo, redo, and hold-to-erase. Single keys, Ctrl/Alt/Shift combinations, F1–F12, and two ordinary-key chords are supported. A single-key binding is confirmed when the key is released. Esc remains reserved for cancellation and closing; conflicting bindings do not overwrite existing ones. Erase can use a keyboard key or the right/middle mouse button.
 
 The pen, arrows, and stars share three base colors—red, white, and blue—and two custom swatches. Edit the custom swatches in Key bindings & settings using RGB, HEX, or the color picker. Numbers increase from 1; deleting a number does not renumber the others. Clearing resets the sequence, and undo/redo restores it. With grid snapping enabled and confirmed, hold the left mouse button and drag to place numbers continuously. Fast movement fills crossed cells, and each drag is one undo step. Hold N+C together to restart subsequent numbering at 1 without changing existing marks; either press order works. The action supports rebinding, undo, and redo. To prevent accidental clearing, the default single-key N and C actions run on release. Color changes affect only later marks. Key bindings, colors, sizes, widths, opacity, and other preferences survive game restarts.
 

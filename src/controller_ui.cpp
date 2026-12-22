@@ -21,7 +21,7 @@ void App::openFromPad(){padOpening=true;setEditing(true);}
 void App::resetPadGesture(){padWheel=padWheelVisible=false;padWheelSelection=-1;finishGesture();cancelGesture();padReady=false;padRt=padLt=false;padRtPrevious=false;padDirection=0;padEraseConnected=false;}
 void App::choosePadTool(int index){resetPadGesture();padEraseTool=index==4;if(index<4)tool=static_cast<Kind>(index);}
 void App::padPrepare(const PadInput&raw){
- PadInput input=raw;
+ PadInput input=coop?PadInput{}:raw;
  // Fence each component held on entry until its own release.
  if(padEntrySample&&raw.connected){padFenceButtons=raw.buttons;padFenceLT=padFenceRT=true;padEntrySample=false;}
  padFenceButtons&=raw.buttons;input.buttons&=~padFenceButtons;
@@ -57,6 +57,7 @@ void App::padActions(float w,float h){
  padPressed=uint16_t(padInput.buttons&~padPrevious);
  if(!editing)return;
  if(!padInput.connected){padReady=false;return;}
+ if(coop)return;
  if(padPointer&&!padMenu()&&ImGui::IsMouseClicked(0)&&!drawing&&!erasing&&!numbering){resetPadGesture();padPointer=false;inputSuppressed=true;return;}
  if(!padPointer)return;
  if(padWidth<=0||padHeight<=0)padCursor={w*.5f,h*.5f};

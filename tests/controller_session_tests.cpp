@@ -25,5 +25,48 @@ int main(int argc,char**argv){
  // Actual foreground cancellation of an already visible wheel must not clear.
  raw.Gamepad={};setter(2,&raw,0);frame();assert(game(2,&out)==0);raw.Gamepad.bLeftTrigger=raw.Gamepad.bRightTrigger=220;setter(2,&raw,0);assert(game(2,&out)==0&&pad::openRequest());frame();raw.Gamepad={};setter(2,&raw,0);frame();frame();assert(app.editing&&app.padReady);app.gridRefresh.cancel();auto before=app.document.snapshot();raw.Gamepad.wButtons=XINPUT_GAMEPAD_X;raw.Gamepad.sThumbLX=-14000;raw.Gamepad.sThumbLY=-30000;setter(2,&raw,0);for(int i=0;i<18;++i)frame();assert(app.padWheelVisible);frame(false);assert(!app.padWheel&&!app.editing&&!pad::capturing()&&app.document.marks.size()==before.marks.size());assert(game(2,&out)==0&&out.Gamepad.wButtons==0&&out.Gamepad.sThumbLX==0);
  raw.Gamepad={};setter(2,&raw,0);frame();assert(game(2,&out)==0);raw.Gamepad.bLeftTrigger=raw.Gamepad.bRightTrigger=220;setter(2,&raw,0);assert(game(2,&out)==0&&pad::openRequest());frame();raw.Gamepad={};setter(2,&raw,0);frame();frame();assert(app.padReady);app.gridRefresh.cancel();app.padCursor=app.document.marks[0].points[0];raw.Gamepad.bLeftTrigger=255;setter(2,&raw,0);frame();assert(app.document.marks.empty()&&app.erasing);frame(false);assert(!app.erasing&&!app.editing&&!pad::capturing());assert(app.document.undo()&&app.document.marks.size()==before.marks.size());
+ // Same XInput endpoint serves the game throughout a mouse gesture. Compare packet
+ // numbers as well as every button, both triggers and both sticks.
+ raw={};setter(2,&raw,0);game(2,&out);frame();frame();
+ auto key=[&](ImGuiKey k){io.AddKeyEvent(k,true);frame();io.AddKeyEvent(k,false);frame();frame();};
+ auto passthrough=[&](){
+  assert(game(2,&out)==ERROR_SUCCESS);
+  assert(!memcmp(&raw,&out,sizeof(raw))&&!pad::capturing()&&!pad::openRequest());
+  assert(!app.padPointer&&!app.padWheel&&!app.padLayout&&!app.padQuick);
+ };
+ assert(app.bindings.assign(Action::Pen,{ImGuiKey_F8}));key(ImGuiKey_F8);assert(!app.coop);
+ app.bindings.reset();
+ key(ImGuiKey_F8);assert(app.coop&&app.editing&&!app.coopHidden);app.gridRefresh.cancel();
+ auto markCount=app.document.marks.size();
+ raw.dwPacketNumber=65;raw.Gamepad={WORD(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y),230,240,20000,-30000,27890,19500};setter(2,&raw,0);
+ for(int i=0;i<20;++i){passthrough();frame();}
+ key(ImGuiKey_E);assert(app.coopHidden&&app.editing);passthrough();
+ auto stroke=[&](){
+  io.AddMousePosEvent(680,480);frame();io.AddMouseButtonEvent(0,true);frame();
+  for(int i=0;i<25;++i){
+   raw.dwPacketNumber++;raw.Gamepad.sThumbLX=SHORT(23000-i*1000);setter(2,&raw,0);
+   io.AddMousePosEvent(680+i*4.f,480+i*2.f);frame();passthrough();
+  }
+  io.AddMouseButtonEvent(0,false);frame();frame();
+ };
+ stroke();assert(app.document.marks.size()==markCount+1&&app.document.marks.back().points.size()>12);
+ assert(app.bindings.assign(Action::Pen,{ImGuiKey_L}));key(ImGuiKey_L);assert(!app.coopLaser);
+ app.bindings.reset();
+ key(ImGuiKey_L);assert(app.coopLaser);stroke();assert(app.trails.size()==1&&app.document.marks.size()==markCount+1);
+ for(int i=0;i<128;i++)frame();
+ assert(app.trails.empty());assert(app.document.undo()&&app.document.marks.size()==markCount);
+ key(ImGuiKey_B);assert(!app.coopLaser);key(ImGuiKey_E);assert(!app.coopHidden&&app.editing);
+ for(int i=0;i<270;i++)frame();assert(app.panelMax.x<0);
+ key(ImGuiKey_E);assert(app.panelMax.x>0);passthrough();
+ key(ImGuiKey_Escape);assert(app.coopPaused&&!app.editing);passthrough();
+ frame(false);frame();assert(!app.editing&&app.coopPaused);
+ key(ImGuiKey_E);assert(app.editing&&!app.coopPaused);passthrough();
+ frame(false);assert(!app.editing&&app.coop);passthrough();frame();frame();assert(app.editing);passthrough();
+ setter(2,&raw,ERROR_DEVICE_NOT_CONNECTED);frame();assert(app.coop&&app.editing&&!app.padPointer);setter(2,&raw,0);frame();passthrough();
+ raw={};setter(2,&raw,0);key(ImGuiKey_F8);assert(!app.coop&&!app.editing);
+ key(ImGuiKey_E);assert(app.editing&&pad::capturing());key(ImGuiKey_E);assert(!app.editing&&!pad::capturing());
+ game(2,&out);frame();raw.Gamepad.bLeftTrigger=raw.Gamepad.bRightTrigger=240;setter(2,&raw,0);assert(game(2,&out)==0&&pad::openRequest());frame();assert(app.padPointer&&pad::capturing());
+ key(ImGuiKey_F8);assert(app.coop&&app.editing);passthrough();
+ std::puts("PASS: cooperative XInput packet equality during simultaneous mouse strokes, toolbar, laser expiry/history, focus, reconnect, solo capture and LT+RT restoration");
  controller::cancel(app);pad::remove();ImGui::DestroyContext();std::puts("controller session: slot-2 trigger entry, no opening paint, draw, B exit, release/movement, pending focus loss and disconnect passed");
 }
