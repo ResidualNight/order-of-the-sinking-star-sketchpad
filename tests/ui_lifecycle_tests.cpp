@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "pen_input.hpp"
 #include "camera_fixture.hpp"
 #include "input_isolation.hpp"
 #include "imgui_internal.h"
@@ -440,7 +441,55 @@ void scenePosePreviewInteraction(){
  assert(!app.cameraPickerOpen&&!app.gridPinned&&app.gridRefresh.requested&&!app.gridPreferScene);
  app.requestGrid();assert(app.gridPreferScene); // The fallback override lasts for this request only.
 }
+static void checkNativePen(){
+ for(bool trickle:{true,false}){
+  ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;
+  io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
+  App app;frame(app);app.setEditing(true);app.gridRefresh.cancel();frame(app);frame(app);
+  PenInput pen;ULONGLONG now=1000;
+  assert(PenInput::promotedMouse(0xff515701)&&!PenInput::promotedMouse(0xff515781));
+  assert(!PenInput::promotedMouse(0));
+  auto sample=[&](UINT msg,int x,int y,UINT flags=0,UINT penFlags=0){
+   assert(pen.feed(io,msg,21,{x,y},flags,penFlags,++now));
+   frame(app);frame(app);
+  };
+  sample(WM_POINTERENTER,720,510,POINTER_FLAG_INRANGE);
+  assert(!io.MouseDown[0]&&io.MousePos.x==720&&io.MousePos.y==510);
+  // No mouse messages, no primary flag, no pressure bit.
+  sample(WM_POINTERDOWN,720,510,POINTER_FLAG_INCONTACT);
+  assert(pen.owns(now+5000)&&app.drawing&&io.MouseSource==ImGuiMouseSource_Pen);
+  assert(!pen.feed(io,WM_POINTERDOWN,22,{880,780},POINTER_FLAG_INCONTACT,0,now));
+  sample(WM_POINTERUPDATE,750,520,POINTER_FLAG_INCONTACT);
+  sample(WM_POINTERUPDATE,790,540,POINTER_FLAG_INCONTACT);
+  sample(WM_POINTERUP,790,540);
+  assert(!app.drawing&&!io.MouseDown[0]&&app.document.marks.size()==1);
+  assert(app.document.marks.front().points.size()==3);
+  assert(!pen.owns(now+190));
+  sample(WM_POINTERDOWN,750,520,POINTER_FLAG_INCONTACT,PEN_FLAG_ERASER);
+  assert(io.MouseDown[1]&&!io.MouseDown[0]&&app.erasing);
+  sample(WM_POINTERCAPTURECHANGED,750,520);assert(!io.MouseDown[1]&&!app.erasing);
+  for(UINT flag:{PEN_FLAG_BARREL,PEN_FLAG_INVERTED}){
+   sample(WM_POINTERDOWN,750,520,POINTER_FLAG_INCONTACT,flag);
+   assert(io.MouseDown[1]&&!io.MouseDown[0]&&app.erasing);
+   sample(WM_POINTERUP,750,520);
+   assert(!io.MouseDown[1]&&!app.erasing);
+  }
+  sample(WM_POINTERUPDATE,760,590,POINTER_FLAG_INCONTACT);
+  assert(app.drawing);sample(WM_POINTERLEAVE,760,590);
+  assert(!io.MouseDown[0]&&!app.drawing&&!pen.owns(now));
+  sample(WM_POINTERDOWN,800,510,POINTER_FLAG_INCONTACT);
+  sample(WM_POINTERUPDATE,800,510,POINTER_FLAG_CANCELED);
+  assert(!io.MouseDown[0]&&!app.drawing&&!pen.owns(now));
+  assert(!pen.feed(io,WM_POINTERLEAVE,21,{},0,0,now));
+  io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+  auto before=app.document.marks.size();click(app,{930,650});frame(app);
+  assert(app.document.marks.size()==before+1);
+  ImGui::DestroyContext();
+ }
+ std::cout<<"PASS: Windows pen hover, secondary contact, motion, lift, eraser, capture loss, mouse fallback (immediate + trickled)\n";
+}
 int main(){
+ checkNativePen();
  toggleWhileHoldingMovement();
  focusReturnWhileToggleHeld();
  checkInputIsolation();
