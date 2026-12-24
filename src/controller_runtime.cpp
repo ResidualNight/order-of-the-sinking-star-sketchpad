@@ -6,15 +6,30 @@
 #include <cstdio>
 namespace sketch::controller {
 namespace {unsigned endpoint=0,slot=0;bool selected=false;ULONGLONG retryAt=0;PadInput last{};}
-void cancel(App&app){pad::enableEntry(false);pad::acknowledgeOpen();pad::setCapturing(false);app.resetPadGesture();last={};}
+void cancel(App&app){if(app.coop){app.resetPadGesture();last={};return;}pad::enableEntry(false);pad::acknowledgeOpen();pad::setCapturing(false);app.resetPadGesture();last={};}
 void synchronize(App&app,bool foreground){
+ if(app.coop){
+  // Switch the existing bridge to its transparent state once. Do not impose
+  // the solo release fence on a player who is already holding a stick.
+  if(!app.coopBypassed){pad::failOpen();app.coopBypassed=true;selected=false;last={};}
+  return;
+ }
+ app.coopBypassed=false;
  if(!foreground){app.setEditing(false);cancel(app);return;}
  if(pad::capturing()!=app.editing)pad::setCapturing(app.editing);
  pad::enableEntry(app.padEntryEnabled&&!app.editing);
 }
 void poll(App&app,bool foreground){
- probe::maintain();auto now=GetTickCount64();auto request=pad::openRequest();
+ probe::maintain();
+ if(app.coop){
+  synchronize(app,foreground);
+  if(!foreground){app.setEditing(false);app.inputSuppressed=true;}
+  else if(!app.coopPaused&&!app.editing){app.setEditing(true);app.inputSuppressed=true;}
+  app.padPrepare({});
+  return;
+ }
  if(!foreground){app.setEditing(false);cancel(app);app.padPrepare({});return;}
+ auto now=GetTickCount64();auto request=pad::openRequest();
  if(request){
   endpoint=(request-1)/4;slot=(request-1)%4;selected=true;
 

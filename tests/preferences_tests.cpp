@@ -13,6 +13,9 @@ std::string read(const std::filesystem::path& path){std::ifstream file(path,std:
 void put(const std::filesystem::path& path,const std::string& text){std::ofstream file(path,std::ios::binary);file<<text;assert(file.good());}
 }
 void checkPreferences(){
+ App coopTest;assert(!coopTest.coop);coopTest.coop=true;App savedCoop;
+ assert(decodePreferences(encodePreferences(coopTest),savedCoop)&&savedCoop.coop&&!savedCoop.editing);
+ assert(!decodePreferences("format=1\ncoop.enabled=2\n",savedCoop)&&savedCoop.coop);
  App edited;assert(!edited.autoClearOnLevel);edited.autoClearOnLevel=true;edited.gridEnabled=edited.tint=true;edited.colorIndex=4;edited.colors[3]=IM_COL32(20,40,70,255);edited.colors[4]=IM_COL32(140,120,100,255);edited.penWidth=6.5f;edited.eraseRadius=23;edited.pinRadius=40;edited.numberRadius=33;edited.markOpacity=.65f;edited.tintOpacity=.25f;
  edited.gridDirections[2]=1;edited.gridDirections[4]=3;edited.gridDirections[6]=2;
  assert(edited.bindings.assign(Action::Pen,{ImGuiKey_X}));assert(edited.bindings.assign(Action::Arrow,{ImGuiKey_B}));assert(edited.bindings.assign(Action::Pen,{ImGuiKey_A}));

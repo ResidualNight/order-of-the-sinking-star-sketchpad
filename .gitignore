@@ -17,6 +17,7 @@
 !/src/
 !/src/*.cpp
 !/src/*.hpp
+!/src/coop.inl
 !/src/*.def
 !/tests/
 !/tests/*.cpp

@@ -7,6 +7,7 @@ static ImVec2 im(Point p){return{p.x,p.y};}
 static Point pt(ImVec2 p){return{p.x,p.y};}
 static ImU32 faded(uint32_t c,float alpha){return(c&0xffffffu)|(uint32_t(std::clamp(alpha,0.f,1.f)*255)<<24);}
 static constexpr ImU32 Gold=IM_COL32(224,190,109,255),Pale=IM_COL32(245,225,173,255);
+#include "coop.inl"
 static bool cameraMappingControls(const CameraOption& option,int& aspect,int& fit,bool automatic=false){
  bool changed=false;
  if(option.scenePose)changed=ImGui::Combo("游戏画面比例",&aspect,"跟随窗口\0" "16:9\0" "16:10\0" "4:3\0" "5:4\0" "21:9 (2560x1080)\0" "21:9 (3440x1440)\0" "32:9\0");
@@ -36,12 +37,13 @@ bool App::setEditing(bool enabled){
  editing=enabled;
  padEntrySample=enabled&&padOpening;padFenceButtons=0;padFenceLT=padFenceRT=padFenceLeft=padFenceRight=false;
  if(enabled){
-  padLayout=padUiMode==2||(padUiMode==0&&padOpening);padPointer=padOpening;padReady=false;padQuick=false;padConfirmClear=false;padEraseTool=false;
+  if(coop){padOpening=false;toolbarUntil=ImGui::GetTime()+4;}
+  padLayout=!coop&&(padUiMode==2||(padUiMode==0&&padOpening));padPointer=padOpening;padReady=false;padQuick=false;padConfirmClear=false;padEraseTool=false;
   if(padOpening&&!padUsed){tool=Kind::Pin;padUsed=true;}padOpening=false;
   if(gridPinned&&grid.usable()){gridConfirmed=!levelPaused;status=levelPaused?"等待关卡确认，暂时保留当前网格":"已保留本次采用的网格与吸附";}
   else if(!gridRefresh.requested)requestGrid();
  }
- else{resetPadGesture();padQuick=false;padConfirmClear=false;finishGesture();cancelGesture();cancelCameraPicker();reportOpen=false;settingsOpen=false;capturingBinding=-1;captureKey=ImGuiKey_None;}
+ else{trails.clear();resetPadGesture();padQuick=false;padConfirmClear=false;finishGesture();cancelGesture();cancelCameraPicker();reportOpen=false;settingsOpen=false;capturingBinding=-1;captureKey=ImGuiKey_None;}
  return true;
 }
 void App::requestGrid(bool resized){
@@ -55,7 +57,7 @@ void App::requestGrid(bool resized){
 void App::resize(float w,float h){
  if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0)return;
  if(oldWidth>0&&oldHeight>0&&(w!=oldWidth||h!=oldHeight)){
-  float sx=w/oldWidth,sy=h/oldHeight;
+  trails.clear();float sx=w/oldWidth,sy=h/oldHeight;
   finishGesture();document.rescale(sx,sy);
   grid.origin={grid.origin.x*sx,grid.origin.y*sy};grid.u={grid.u.x*sx,grid.u.y*sy};grid.v={grid.v.x*sx,grid.v.y*sy};
   requestGrid(true);
@@ -71,7 +73,7 @@ void App::rejectGameGrid(ErrorId error){
 bool App::observeLevel(const LevelIdentity* identity,uint64_t now){
  bool changed=levelWatch.observe(identity,now);
  if(changed){
-  finishGesture();cancelGesture();if(autoClearOnLevel)document.clear();
+  trails.clear();finishGesture();cancelGesture();if(autoClearOnLevel)document.clear();
   levelPaused=false;gridLevelSettling=true;requestGrid();
   status=autoClearOnLevel?"已切换关卡，标注已清除，编号从 1 开始；可撤销":"已切换关卡，按设置保留标注，正在重新定位网格";
  }else if(levelWatch.transitioning()){
@@ -298,17 +300,25 @@ void App::panel(){float s=uiScale;ImGui::SetNextWindowPos({18*s,22*s},ImGuiCond_
   ImGui::PushTextWrapPos(0);ImGui::TextColored(ImVec4(.60f,.60f,.60f,1),"%s",errorMessage(gameBuildWarning).c_str());ImGui::PopTextWrapPos();
  }
  ImGui::BeginDisabled(settingsOpen||reportOpen);
- if(row("pen",bindings.label(Action::Pen).c_str(),"自由画笔",tool==Kind::Stroke)){cancelGesture();padEraseTool=false;tool=Kind::Stroke;}
- if(row("arrow",bindings.label(Action::Arrow).c_str(),"箭头",tool==Kind::Arrow)){cancelGesture();padEraseTool=false;tool=Kind::Arrow;}
- if(row("pin",bindings.label(Action::Pin).c_str(),"星标",tool==Kind::Pin)){cancelGesture();padEraseTool=false;tool=Kind::Pin;}
- if(row("number",bindings.label(Action::Number).c_str(),"编号",tool==Kind::Number)){cancelGesture();padEraseTool=false;tool=Kind::Number;}
+ if(coop){
+  if(ImGui::Button("收起工具栏",{133*s,30*s})){coopPanel=false;toolbarUntil=ImGui::GetTime()+3;}
+  ImGui::SameLine();
+  if(ImGui::Button("切回单人",{133*s,30*s}))setCoop(false);
+  if(row("laser",freeKey(ImGuiKey_L)?"L":"-","激光笔",coopLaser)){cancelGesture();tool=Kind::Stroke;coopLaser=true;}
+ }else if(ImGui::Button(freeKey(ImGuiKey_F8)?"双人协作    F8":"双人协作",{0,29*s}))setCoop(true);
+ if(row("pen",bindings.label(Action::Pen).c_str(),"自由画笔",tool==Kind::Stroke&&!coopLaser)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Stroke;}
+ if(row("arrow",bindings.label(Action::Arrow).c_str(),"箭头",tool==Kind::Arrow)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Arrow;}
+ if(row("pin",bindings.label(Action::Pin).c_str(),"星标",tool==Kind::Pin)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Pin;}
+ if(row("number",bindings.label(Action::Number).c_str(),"编号",tool==Kind::Number)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Number;}
  if(tool==Kind::Number){ImGui::TextDisabled("下个编号：%d",document.nextNumber);ImGui::TextWrapped("开启吸附后，按住左键滑动快速编号");}
  if(row("restartNumber",bindings.label(Action::RestartNumber).c_str(),"编号从 1 开始"))restartNumbers();
  row("eraser",bindings.label(Action::Erase).c_str(),"按住擦除");
  if(row("grid",bindings.label(Action::Grid).c_str(),"网格与吸附",gridEnabled)){gridEnabled=!gridEnabled;if(gridEnabled&&!gridConfirmed&&!gridRecoveryActive&&!gridDirectionPending&&!cameraPickerOpen&&!levelPaused)requestGrid();}
  if(row("tint",bindings.label(Action::Tint).c_str(),"棋盘染色",tint)){tint=!tint;if(tint&&!gridConfirmed&&!gridRecoveryActive&&!gridDirectionPending&&!cameraPickerOpen&&!levelPaused)requestGrid();}
  if(row("cameraPicker",bindings.label(Action::Calibrate).c_str(),"临时选择相机",cameraPickerOpen))startCameraPicker();
- if(ImGui::Button("重新识别",{137*s,29*s}))requestImmediateGrid();ImGui::SameLine();if(ImGui::Button(("退出绘画  "+bindings.label(Action::Toggle)).c_str(),{137*s,29*s}))wantExit=true;
+ if(ImGui::Button("重新识别",{137*s,29*s}))requestImmediateGrid();ImGui::SameLine();if(ImGui::Button(((coop?"隐藏面板  ":"退出绘画  ")+bindings.label(Action::Toggle)).c_str(),{137*s,29*s})){
+  if(coop){coopPanel=false;coopHidden=true;}else wantExit=true;
+ }
  if(gridEnabled&&grid.usable()&&!gridConfirmed&&!gridDirectionPending&&!cameraPickerOpen&&!levelPaused){if(ImGui::Button("采用候选网格",{0,29*s})){gridRefresh.cancel();gridConfirmed=true;status="已采用候选网格，可继续精调";}}
  gridTuningPanel();
  ImGui::Spacing();ImGui::Separator();
@@ -383,12 +393,24 @@ void App::cameraPickerPanel(float w,float h){
  ImGui::End();if(originalRequested)requestOriginalGrid();else if(!open)cancelCameraPicker();
 }
 void App::canvas(float w,float h){auto dl=ImGui::GetBackgroundDrawList();if(cameraPickerOpen){auto preview=cameraPickerPreview();drawGrid(dl,w,h,&preview);}else drawGrid(dl,w,h);for(auto&m:document.marks)drawMark(dl,m);
+ if(coop){if(!ImGui::GetIO().MouseDown[0])releaseLaser();laserOverlay(dl);}
  if(editing&&padPointer&&padInput.connected){padCanvas(w,h);return;}
  if(!editing||settingsOpen||reportOpen||padQuick||inputSuppressed)return;auto&io=ImGui::GetIO();Point mouse=pt(io.MousePos);
  // ImGui drops HoveredWindow during a drag that began on the external canvas.
  bool overPanel=mouse.x>=panelMin.x&&mouse.y>=panelMin.y&&mouse.x<panelMax.x&&mouse.y<panelMax.y;
  bool overUI=overPanel||ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)||ImGui::IsAnyItemActive();bool inside=mouse.x>=0&&mouse.y>=0&&mouse.x<w&&mouse.y<h;bool eraseHeld=bindings.active(Action::Erase,true)||(padLayout&&padEraseTool&&io.MouseDown[0]);
+ if(coop&&inside&&!overUI&&!cameraPickerOpen&&!eraseHeld){
+  // A high contrast ring stays visible even if the game hides its OS cursor.
+  auto fg=ImGui::GetForegroundDrawList();
+  io.MouseDrawCursor=false;
+  if(!coopLaser){
+   fg->AddCircle(im(mouse),7.5f*uiScale,IM_COL32(14,18,27,245),24,3.8f*uiScale);
+   fg->AddCircle(im(mouse),7.5f*uiScale,IM_COL32(255,251,210,255),24,1.7f*uiScale);
+   fg->AddCircleFilled(im(mouse),2.4f*uiScale,selectedColor(),12);
+  }
+ }
  if(erasing&&!eraseHeld)finishGesture();
+ if(coop&&laserInput(mouse,inside&&!overUI&&!cameraPickerOpen,eraseHeld))return;
  bool snapNumbers=tool==Kind::Number&&snappingReady();
  if(numbering&&(!io.MouseDown[0]||eraseHeld||!snapNumbers))finishGesture();
  if(numbering){if(inside&&!overUI)numberCells(grid.cell(mouse));else numberConnected=false;}
@@ -467,31 +489,46 @@ void App::shortcuts(){
   return;
  }
  const bool usingUi=editing&&(io.WantTextInput||ImGui::IsAnyItemActive()||ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId));
- if(!usingUi&&bindings.active(Action::Toggle)){setEditing(!editing);inputSuppressed=true;return;}
+ if(!usingUi&&io.KeyMods==0&&ImGui::IsKeyPressed(ImGuiKey_F8,false)&&freeKey(ImGuiKey_F8)){
+  setCoop(!coop);return;
+ }
+ if(!usingUi&&bindings.active(Action::Toggle)){
+  if(coop&&editing){
+   coopHidden=coopPanel||(!coopHidden&&ImGui::GetTime()<toolbarUntil);coopPanel=false;toolbarUntil=ImGui::GetTime()+4;
+   finishGesture();cancelGesture();releaseLaser();
+  }else{coopPaused=false;coopHidden=false;setEditing(!editing);}
+  inputSuppressed=true;return;
+ }
  if(inputSuppressed){bool held=io.MouseDown[0]||io.MouseDown[1]||io.MouseDown[2];for(auto key:KeyboardKeys)held=held||ImGui::IsKeyDown(key.key);if(!held&&io.KeyMods==0)inputSuppressed=false;return;}
  if(usingUi||!editing)return;
+ if(coop&&io.KeyMods==0&&ImGui::IsKeyPressed(ImGuiKey_L,false)&&freeKey(ImGuiKey_L)){
+  finishGesture();cancelGesture();releaseLaser();tool=Kind::Stroke;coopLaser=!coopLaser;
+  return;
+ }
  if(bindings.active(Action::RestartNumber)){restartNumbers();return;}
- for(auto choice:{std::pair<Action,Kind>{Action::Pen,Kind::Stroke},{Action::Arrow,Kind::Arrow},{Action::Pin,Kind::Pin},{Action::Number,Kind::Number}})if(bindings.active(choice.first)){finishGesture();cancelGesture();padEraseTool=false;tool=choice.second;}
+ for(auto choice:{std::pair<Action,Kind>{Action::Pen,Kind::Stroke},{Action::Arrow,Kind::Arrow},{Action::Pin,Kind::Pin},{Action::Number,Kind::Number}})if(bindings.active(choice.first)){finishGesture();cancelGesture();padEraseTool=false;releaseLaser();coopLaser=false;tool=choice.second;}
  if(bindings.active(Action::Grid)){gridEnabled=!gridEnabled;if(gridEnabled&&!gridConfirmed&&!gridRecoveryActive&&!gridDirectionPending&&!cameraPickerOpen&&!levelPaused)requestGrid();}
  if(bindings.active(Action::Tint)){tint=!tint;if(tint&&!gridConfirmed&&!gridRecoveryActive&&!gridDirectionPending&&!cameraPickerOpen&&!levelPaused)requestGrid();}
- if(bindings.active(Action::Calibrate))startCameraPicker();
- if(bindings.active(Action::Clear)){if(padPointer)resetPadGesture();else{finishGesture();cancelGesture();}document.clear();}
+ if(bindings.active(Action::Calibrate)){releaseLaser();startCameraPicker();}
+ if(bindings.active(Action::Clear)){trails.clear();if(padPointer)resetPadGesture();else{finishGesture();cancelGesture();}document.clear();}
  if(bindings.active(Action::Undo)){if(padPointer)resetPadGesture();else{finishGesture();cancelGesture();}document.undo();}
  if(bindings.active(Action::Redo)){if(padPointer)resetPadGesture();else{finishGesture();cancelGesture();}document.redo();}
- if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){if(cameraPickerOpen)cancelCameraPicker();else if(drawing)cancelGesture();else wantExit=true;}
+ if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){if(cameraPickerOpen)cancelCameraPicker();else if(coop&&coopPanel){coopPanel=false;toolbarUntil=ImGui::GetTime()+3;}else if(drawing)cancelGesture();
+  else if(coop){coopPaused=true;setEditing(false);}
+  else wantExit=true;}
 }
 void App::frame(float w,float h){
  if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0){resetPadGesture();inputSuppressed=true;return;}
  resize(w,h);uiScale=std::clamp(h/1080.f,.75f,2.4f);ImGui::GetIO().FontGlobalScale=19.f/32.f*uiScale;
  bindings.update();shortcuts();padActions(w,h);
- if(editing){ImGui::BeginDisabled(padWheel);if(padLayout)padPanel(w,h);else{panel();if(padQuick)padPanel(w,h);}cameraPickerPanel(w,h);settingsPanel();errorReportPanel(w,h);ImGui::EndDisabled();}
+ if(editing){ImGui::BeginDisabled(padWheel);if(coop)coopBar(w,h);else if(padLayout)padPanel(w,h);else{panel();if(padQuick)padPanel(w,h);}cameraPickerPanel(w,h);settingsPanel();errorReportPanel(w,h);ImGui::EndDisabled();}
  else{
 #ifdef STARSKETCH_LOADER_TRIAL
  constexpr auto hint="草稿纸 · ML";
 #else
  constexpr auto hint="草稿纸";
 #endif
- float s=uiScale;auto dl=ImGui::GetForegroundDrawList();auto label=bindings.label(Action::Toggle);float width=std::max(37.f*s,ImGui::CalcTextSize(label.c_str()).x+14*s);keycap(dl,{20*s,h-51*s},{20*s+width,h-18*s},label.c_str());if(padEntryEnabled&&padInput.connected){padicons::draw(dl,{29*s+width,h-51*s},33*s,PadControl::LT);dl->AddText({64*s+width,h-43*s},IM_COL32(238,215,154,205),"+");padicons::draw(dl,{77*s+width,h-51*s},33*s,PadControl::RT);width+=92*s;}dl->AddText({31*s+width,h-43*s},IM_COL32(238,215,154,205),hint);}
+ float s=uiScale;auto dl=ImGui::GetForegroundDrawList();auto label=bindings.label(Action::Toggle);float width=std::max(37.f*s,ImGui::CalcTextSize(label.c_str()).x+14*s);keycap(dl,{20*s,h-51*s},{20*s+width,h-18*s},label.c_str());if(!coop&&padEntryEnabled&&padInput.connected){padicons::draw(dl,{29*s+width,h-51*s},33*s,PadControl::LT);dl->AddText({64*s+width,h-43*s},IM_COL32(238,215,154,205),"+");padicons::draw(dl,{77*s+width,h-51*s},33*s,PadControl::RT);width+=92*s;}dl->AddText({31*s+width,h-43*s},IM_COL32(238,215,154,205),coop?"双人暂停 · 恢复绘图":hint);}
  canvas(w,h);drawPadWheel(w,h);padRtPrevious=padRt;padPrevious=padInput.buttons;padHeldPrevious=padHeld;
 }
 }
