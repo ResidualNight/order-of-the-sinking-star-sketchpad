@@ -4,6 +4,7 @@
 #include "camera_picker.hpp"
 #include "camera_fixture.hpp"
 #include "game_layout.hpp"
+#include "level_watch.hpp"
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -56,7 +57,6 @@ struct Fixture {
   // The real grid reader's Settings validation stays active in this fixture.
   struct Array{int64_t count;uintptr_t data;int64_t capacity;};struct Geometry{int64_t x,y,count;uint8_t wrapping,pad[3];int32_t corner[3];};
   put(manager,0xdd0,Array{1,base()+0xb00400,1});put(image,0xb00400,base()+0xb01000);put(image,0xb01000+240,root());put(image,0xb01000+256,uint32_t(8));
-  put(image,0xb01000+264,base()+0xb00500);put(image,0xb00500,Type{7,0,1320,8,base()+0xb00600});std::memcpy(image.data()+0xb00600,"Settings",8);
   put(image,0xb01000+816,Geometry{8,7,56,0,{},{}});put(image,0xb01000+1296,int64_t(7));put(image,0xb01000+1304,base()+0xb00700);std::memcpy(image.data()+0xb00700,"fixture",7);
   if(profile==1||profile==3){
    pattern(image,Gate,{0x49,0x8d,0xac,0x24,0x98,0x3d,0,0,0x48,0x8b,0x05,0,0,0,0,0x48,0x85,0xc0,0x0f,0x84,0,0,0,0,0x48,0x83,0xf8,1,0x0f,0x85,0,0,0,0});
@@ -89,9 +89,35 @@ struct Fixture {
    pattern(image,Frozen-15,{0x0f,0x13,0x86,0x98,0x3d,0,0,0xf3,0x0f,0x11,0x96,0xa0,0x3d,0,0,
                            0x48,0x8b,0x06,0x48,0x83,0xc0,0xfb,0x48,0x83,0xf8,0x14,0x0f,0x87,0,0,0,0});
    put(image,Link+3,int32_t(0xb81778-Link-7));put(image,0xb69600,uintptr_t(0));put(image,0xb81778,root());
-   put(image,0xb00500+8,int64_t(1336));put(image,0xb01000+1296,int64_t(0));
+   put(image,0xb01000+1296,int64_t(0));
    put(image,0xb01000+1304,int64_t(7));put(image,0xb01000+1312,base()+0xb00700);
   }
+  describeSettings(816,profile==4?1304:1296,profile==4?1336:1320);
+ }
+ static constexpr size_t Settings=0xb03000,Entity=0xb03400,Gridlike=0xb03800,Vector=0xb03c00;
+ void describeSettings(size_t grid,size_t name,int64_t size){
+  size_t strings=0xb08000;
+  auto label=[&](const char* n){auto at=strings;strings+=strlen(n);std::memcpy(image.data()+at,n,strlen(n));return base()+at;};
+  auto type=[&](size_t at,const char* n,int64_t bytes,int64_t count,unsigned tag=7){
+   put(image,at,metadata::Type{tag,0,bytes,int64_t(strlen(n)),label(n)});
+   put(image,at+64,metadata::Members{count,base()+at+128});
+  };
+  auto field=[&](size_t at,int index,const char* n,size_t ty,uintptr_t offset){
+   put(image,at+128+index*64,metadata::Member{int64_t(strlen(n)),label(n),base()+ty,offset,0,{}});
+  };
+  constexpr size_t I32=0xb04000,I64=0xb04100,Bool=0xb04200,Ptr=0xb04300,TypeId=0xb04400,Text=0xb04500,Id=0xb04600;
+  type(I32,"i32",4,0,0);type(I64,"i64",8,0,0);type(Bool,"bool",1,0,2);
+  type(Ptr,"pointer",8,0,4);type(TypeId,"type",8,0,13);type(Text,"string",16,0,3);
+  type(Id,"Id",4,0,18);put(image,Id+32,base()+I32);
+  type(Settings,"Settings",size,3);put(image,0xb01000+264,base()+Settings);
+  field(Settings,0,"entity",Entity,0);field(Settings,1,"grid",Gridlike,grid);field(Settings,2,"sound_level_name",Text,name);
+  type(Entity,"Entity",816,4);
+  field(Entity,0,"entity_manager",Ptr,240);field(Entity,1,"entity_id",Id,256);
+  field(Entity,2,"entity_type",TypeId,264);field(Entity,3,"scheduled_for_destruction",Bool,280);
+  type(Gridlike,"Gridlike",40,5);
+  field(Gridlike,0,"squares_x",I64,0);field(Gridlike,1,"squares_y",I64,8);field(Gridlike,2,"num_squares",I64,16);
+  field(Gridlike,3,"wrapping",Bool,24);field(Gridlike,4,"corner",Vector,28);
+  type(Vector,"Vector3i",12,3);field(Vector,0,"x",I32,0);field(Vector,1,"y",I32,4);field(Vector,2,"z",I32,8);
  }
 };
 void verifyFile(const char* filename){
@@ -100,11 +126,29 @@ void verifyFile(const char* filename){
  auto nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(bytes.data()+dos->e_lfanew);assert(nt->OptionalHeader.SizeOfImage<0x10000000);
  std::vector<unsigned char> mapped(nt->OptionalHeader.SizeOfImage);std::memcpy(mapped.data(),bytes.data(),nt->OptionalHeader.SizeOfHeaders);
  auto sections=IMAGE_FIRST_SECTION(nt);for(unsigned i=0;i<nt->FileHeader.NumberOfSections;++i){const auto& s=sections[i];assert(size_t(s.PointerToRawData)+s.SizeOfRawData<=bytes.size()&&size_t(s.VirtualAddress)+s.SizeOfRawData<=mapped.size());std::memcpy(mapped.data()+s.VirtualAddress,bytes.data()+s.PointerToRawData,s.SizeOfRawData);}
+ const auto preferred=uintptr_t(nt->OptionalHeader.ImageBase);
+ auto offline=[&](uintptr_t p,void* out,size_t n){
+  if(p<preferred||n>mapped.size()||p-preferred>mapped.size()-n)return false;
+  std::memcpy(out,mapped.data()+p-preferred,n);return true;
+ };
+ int found=0;
+ for(size_t offset=0;offset+sizeof(metadata::Type)<=mapped.size();offset+=8){
+  metadata::Type type{};char label[8];
+  std::memcpy(&type,mapped.data()+offset,sizeof(type));
+  if(type.tag!=7||type.count!=8||!offline(type.name,label,8)||std::memcmp(label,"Settings",8))continue;
+  SettingsLayout resolved{};
+  assert(resolveSettings(offline,preferred+offset,0,preferred,mapped.size(),resolved));
+  assert(resolved.grid==816&&resolved.name==(type.size==1320?1296:1304));
+  std::cout<<"Actual Settings: size="<<type.size<<" grid="<<resolved.grid<<" name="<<resolved.name<<"\n";
+  ++found;
+ }
+ assert(found==1);
  SceneCameraReader reader;auto base=reinterpret_cast<uintptr_t>(mapped.data());
  assert(reader.discover(readMemory,base,0));
  auto expected=reader.discovered();
  if(expected.managerSlot-base==0xb6cd58)assert(expected.mode-base==0xb6d9b0&&expected.cameras==0x538);
  if(expected.managerSlot-base==0xb81778)assert(expected.mode-base==0xb82778&&expected.cameras==0x538&&expected.evidence.size()==6);
+ if(expected.managerSlot-base==0xb82658)assert(expected.mode-base==0xb83788&&expected.cameras==0x538&&expected.evidence.size()==6);
  assert(reader.discover(readMemory,base,expected.managerSlot-base)&&reader.discovered().mode==expected.mode);
  std::cout<<"Actual scene layout: manager=0x"<<std::hex<<expected.managerSlot-base<<" mode=0x"<<expected.mode-base<<std::dec<<"\n";
  for(const auto& known:GameLayouts)if(known.managerRva==expected.managerSlot-base){
@@ -115,6 +159,7 @@ void verifyFile(const char* filename){
 }
 void checkSceneCameraReaderFixture(uintptr_t image,CameraFrame* raw,const SceneCameraPose& pose,uintptr_t managerRva=0xb69600);
 void checkSceneCameraWorker(uintptr_t image,CameraFrame* raw,uintptr_t managerRva=0xb69600);
+void checkManagerOnly(uintptr_t image,size_t proof);
 void checkUnknownSceneWorker(uintptr_t image,size_t proofByte);
 void checkSceneCamera(const char* filename){
  auto pose=fixturePose();assert(pose.valid());auto camera=gameCameraFixture();
@@ -248,6 +293,46 @@ void checkSceneCamera(const char* filename){
  camera=gameCameraFixture();checkSceneCameraReaderFixture(december->base(),&camera,pose,build->managerRva);
  camera=gameCameraFixture();checkSceneCameraWorker(december->base(),&camera,build->managerRva);
  checkUnknownSceneWorker(december->base(),Fixture::Normal+37);
+ const auto* hotfix=knownGameLayout("7d7b2fcf7f8001771252d6d928be591018a360fa80374da7046f0504543a613e");
+ assert(hotfix&&hotfix->managerRva==0xb82658&&hotfix->settingsSize==1336);
+ auto& bytes=december->image;
+ put(bytes,0xb81778,uintptr_t(0));put(bytes,hotfix->managerRva,december->root());
+ put(bytes,Fixture::Link+3,int32_t(hotfix->managerRva-Fixture::Link-7));
+ put(bytes,Fixture::Gate+10,int32_t(0xb83788-Fixture::Gate-14));
+ camera=gameCameraFixture();checkSceneCameraReaderFixture(december->base(),&camera,pose,hotfix->managerRva);
+ camera=gameCameraFixture();checkSceneCameraWorker(december->base(),&camera,hotfix->managerRva);
+
+ // Simulate a larger Settings object with both fields moved.
+ auto object=bytes.data()+0xb01000;
+ std::memcpy(object+880,object+816,40);std::memset(object+816,0,40);
+ std::memcpy(object+1368,object+1304,16);std::memset(object+1304,0,16);
+ december->describeSettings(880,1368,1400);
+ LevelIdentity level;
+ auto valid=[&](){return readValidatedLevel(readMemory,december->base(),level,hotfix->managerRva,0,bytes.size());};
+ assert(valid()&&level.name=="fixture"&&level.columns==8&&level.rows==7);
+ checkUnknownSceneWorker(december->base(),Fixture::Normal+37);
+ constexpr auto type=Fixture::Settings;
+ auto rejected=[&](size_t offset,uintptr_t value){
+  uintptr_t original;std::memcpy(&original,bytes.data()+offset,8);
+  put(bytes,offset,value);assert(!valid()&&level.name=="fixture");put(bytes,offset,original);
+ };
+ rejected(type+64,2); // Missing name
+ std::memcpy(bytes.data()+type+320,bytes.data()+type+192,64);
+ rejected(type+64,4); // Duplicate grid
+ rejected(type+72,december->base()+bytes.size()-8);
+ rejected(type+192+24,1360);rejected(type+256+24,1392); // overlap and overflow
+ rejected(type+192+16,december->base()+Fixture::Vector);
+ rejected(Fixture::Gridlike+128+24,8);rejected(Fixture::Entity+128+24,232);
+ rejected(0xb04600+32,december->base()+0xb04100);
+ assert(valid());
+ // A missing gate leaves only an independently verified manager. A duplicate
+ // reference or damaged evidence must invalidate even that fallback.
+ bytes[Fixture::Gate]^=1;
+ assert(!reader.discover(readMemory,december->base(),0)&&reader.hasManager()&&!reader.available());
+ assert(!reader.sample(readMemory,december->root(),result));
+ checkManagerOnly(december->base(),Fixture::Link);
+ std::memcpy(bytes.data()+0x1a00,bytes.data()+Fixture::Link,28);
+ assert(!reader.discover(readMemory,december->base(),0)&&!reader.hasManager());
  verifyFile(filename);
  std::cout<<"PASS: scene pose projection vs captured matrix, source/map guards, six code proofs, layout ambiguity/conflicts and original fallback\n";
 }

@@ -66,7 +66,7 @@ bool matches(const std::vector<unsigned char>& code,int64_t at,std::initializer_
 template<class T>T value(const std::vector<unsigned char>& code,int64_t at){T v{};if(at>=0&&size_t(at)<=code.size()&&sizeof(v)<=code.size()-size_t(at))std::memcpy(&v,code.data()+at,sizeof(v));return v;}
 }
 bool SceneCameraReader::current(Read read)const{
- if(!available())return false;
+ if(!hasManager()||layout.evidence.empty())return false;
  for(const auto& e:layout.evidence){unsigned char bytes[96]{};if(e.bytes.empty()||e.bytes.size()>sizeof(bytes)||
   !contains(layout.image,layout.size,e.address,e.bytes.size())||!read(e.address,bytes,e.bytes.size())||std::memcmp(bytes,e.bytes.data(),e.bytes.size()))return false;}
  return true;
@@ -91,13 +91,45 @@ bool SceneCameraReader::discover(Read read,uintptr_t image,uintptr_t managerRva)
  int64_t gate=find(code,{0x49,0x8d,0xad,-1,-1,-1,-1,0x48,0x8b,0x05,-1,-1,-1,-1,0x48,0x85,0xc0,0x0f,0x84,-1,-1,-1,-1,0x48,0x83,0xf8,1,0x0f,0x85,-1,-1,-1,-1});
  int64_t gateR12=find(code,{0x49,0x8d,0xac,0x24,-1,-1,-1,-1,0x48,0x8b,0x05,-1,-1,-1,-1,0x48,0x85,0xc0,0x0f,0x84,-1,-1,-1,-1,0x48,0x83,0xf8,1,0x0f,0x85,-1,-1,-1,-1});
  int64_t gateRsi=find(code,{0x48,0x8d,0xae,-1,-1,-1,-1,0x48,0x8b,0x05,-1,-1,-1,-1,0x48,0x85,0xc0,0x0f,0x84,-1,-1,-1,-1,0x48,0x83,0xf8,1,0x0f,0x85,-1,-1,-1,-1});
- if(gate==-2||gateR12==-2||gateRsi==-2||(gate>=0)+(gateR12>=0)+(gateRsi>=0)!=1)return false;
+ if(gate==-2||gateR12==-2||gateRsi==-2||(gate>=0)+(gateR12>=0)+(gateRsi>=0)>1)return false;
  const bool r12=gateR12>=0,rsi=gateRsi>=0;
  if(r12)gate=gateR12;
  if(rsi)gate=gateRsi;
  int64_t render=find(code,{0x4c,0x8d,0x80,-1,-1,-1,-1,0xf3,0x0f,0x10,0x88,-1,-1,-1,-1,0xf3,0x0f,0x10,0x98,-1,-1,-1,-1,0xf3,0x0f,0x10,0x90,-1,-1,-1,-1});
  int64_t link=find(code,{0x4c,0x8b,0x2d,-1,-1,-1,-1,0x49,0x8d,0x95,-1,-1,-1,-1,0x4d,0x8d,0x85,-1,-1,-1,-1,0x31,0xc9,0xe8,-1,-1,-1,-1});
- if(gate<0||render<47||link<0)return false;
+ if(render<47||link<0)return false;
+ if(!matches(code,render-47,{0x48,0x8d,0x90,-1,-1,-1,-1,0x0f,0xb6,0x0d,-1,-1,-1,-1,0xc0,0xe9,4,0x80,0xe1,1,0x4c,0x8b,0x05,-1,-1,-1,-1,0xf2,0x41,0x0f,0x10,0x40,0x38,0x0f,0x5b,0xc0,0x0f,0x28,0xc8,0x0f,0xc6,0xc8,0x55,0xf3,0x0f,0x5e,0xc1}))return false;
+ auto writableSlot=[&](uintptr_t address){
+  unsigned owners=0;
+  for(const auto& section:sections){
+   if(!contains(image,layout.size,image+section.VirtualAddress,section.Misc.VirtualSize))return false;
+   if(!contains(image+section.VirtualAddress,section.Misc.VirtualSize,address,8))continue;
+   if((section.Characteristics&(IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE))!=(IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE))return false;
+   ++owners;
+  }
+  return owners==1;
+ };
+ // The manager reference and renderer independently describe the same
+ // position, quaternion and projection. Reject duplicates and contradictions
+ // before considering a missing camera gate. Never sample a partial pose.
+ int64_t slot=int64_t(base)+link+7+value<int32_t>(code,link+3);
+ layout.position=value<uint32_t>(code,render-44);
+ layout.orientation=value<uint32_t>(code,render+3);
+ layout.projection=value<uint32_t>(code,render+11);
+ status="layout_conflict";
+ if(layout.position<0x380||layout.position>0x100000||layout.orientation!=layout.position+24||layout.projection!=layout.orientation+16||
+    value<uint32_t>(code,render+19)!=layout.projection+4||value<uint32_t>(code,render+27)!=layout.projection+8||
+    value<uint32_t>(code,link+10)!=layout.position||value<uint32_t>(code,link+17)!=layout.orientation||
+    slot<=0||(managerRva&&slot!=int64_t(image+managerRva))||slot%8||!writableSlot(uintptr_t(slot)))return false;
+ if(gate<0){
+  if(managerRva)return false;
+  layout.managerSlot=uintptr_t(slot);
+  layout.evidence={{base+render-47,{code.begin()+render-47,code.begin()+render+31}},
+                   {base+link,{code.begin()+link,code.begin()+link+28}}};
+  if(!current(read)){layout={};status="code_changed";return false;}
+  status="manager_only";return false;
+ }
+ status="signature_unavailable";
  int64_t normal=gate+23+r12+value<int32_t>(code,gate+19+r12),frozen=gate+33+r12+value<int32_t>(code,gate+29+r12);
  // Build 26466613 uses R13 for the manager and R15 for the list index.
  // Its loop is one byte longer than r67271; retain the complete list proof.
@@ -137,28 +169,13 @@ bool SceneCameraReader::discover(Read read,uintptr_t image,uintptr_t managerRva)
     !(r12?matches(code,normal,{0x4c,0x89,0x74,0x24,-1,0x49,0x83,0xbc,0x24,-1,-1,-1,-1,0,0x0f,0x8e,-1,-1,-1,-1}):matches(code,normal,{0x4c,0x89,0x74,0x24,-1,0x49,0x83,0xbd,-1,-1,-1,-1,0,0x0f,0x8e,-1,-1,-1,-1}))||
     !(r12?matches(code,list,{0x49,0x8b,0x84,0x24,-1,-1,-1,-1,0x4a,0x8b,0x1c,0xf8}):r13R15?matches(code,list,{0x49,0x8b,0x85,-1,-1,-1,-1,0x4a,0x8b,0x1c,0xf8}):matches(code,list,{0x49,0x8b,0x85,-1,-1,-1,-1,0x4c,0x8b,0x34,0xd8}))||
     !(r12?matches(code,write,{0x41,0x0f,0x13,0x84,0x24,-1,-1,-1,-1,0xf3,0x41,0x0f,0x11,0x94,0x24,-1,-1,-1,-1,0x49,0x8b,0x04,0x24,0x48,0x83,0xc0,0xfb,0x48,0x83,0xf8,0x14,0x0f,0x87,-1,-1,-1,-1}):matches(code,write,{0x41,0x0f,0x13,0x85,-1,-1,-1,-1,0xf3,0x41,0x0f,0x11,0x95,-1,-1,-1,-1,0x49,0x8b,0x45,0,0x48,0x83,0xc0,0xfb,0x48,0x83,0xf8,0x14,0x0f,0x87,-1,-1,-1,-1}))))return false;
- if(!matches(code,render-47,{0x48,0x8d,0x90,-1,-1,-1,-1,0x0f,0xb6,0x0d,-1,-1,-1,-1,0xc0,0xe9,4,0x80,0xe1,1,0x4c,0x8b,0x05,-1,-1,-1,-1,0xf2,0x41,0x0f,0x10,0x40,0x38,0x0f,0x5b,0xc0,0x0f,0x28,0xc8,0x0f,0xc6,0xc8,0x55,0xf3,0x0f,0x5e,0xc1}))return false;
  status="layout_conflict";
- layout.position=value<uint32_t>(code,gate+3+r12);layout.orientation=value<uint32_t>(code,render+3);layout.projection=value<uint32_t>(code,render+11);layout.cameras=value<uint32_t>(code,normal+8+r12);
- int64_t slot=int64_t(base)+link+7+value<int32_t>(code,link+3),mode=int64_t(base)+gate+14+r12+value<int32_t>(code,gate+10+r12);
- if(layout.position<0x380||layout.position>0x100000||layout.orientation!=layout.position+24||layout.projection!=layout.orientation+16||
+ layout.cameras=value<uint32_t>(code,normal+8+r12);
+ int64_t mode=int64_t(base)+gate+14+r12+value<int32_t>(code,gate+10+r12);
+ if(value<uint32_t>(code,gate+3+r12)!=layout.position||
     layout.cameras<0x380||layout.cameras>layout.position-16||value<uint32_t>(code,loopCount)!=layout.cameras||value<uint32_t>(code,list+3+r12)!=layout.cameras+8||
-    value<uint32_t>(code,write+4+r12-rsi)!=layout.position||value<uint32_t>(code,frozen-4)!=layout.position+8||value<uint32_t>(code,render-44)!=layout.position||
-    value<uint32_t>(code,render+19)!=layout.projection+4||value<uint32_t>(code,render+27)!=layout.projection+8||
-    value<uint32_t>(code,link+10)!=layout.position||value<uint32_t>(code,link+17)!=layout.orientation||
-    slot<=0||mode<=0||(managerRva&&slot!=int64_t(image+managerRva))||mode==slot||(slot%8)||(mode%8)||
-    !contains(image,layout.size,uintptr_t(slot),8)||!contains(image,layout.size,uintptr_t(mode),8))return false;
- auto writableSlot=[&](uintptr_t address){
-  unsigned owners=0;
-  for(const auto& section:sections){
-   if(!contains(image,layout.size,image+section.VirtualAddress,section.Misc.VirtualSize))return false;
-   if(!contains(image+section.VirtualAddress,section.Misc.VirtualSize,address,8))continue;
-   if((section.Characteristics&(IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE|IMAGE_SCN_MEM_EXECUTE))!=(IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE))return false;
-   ++owners;
-  }
-  return owners==1;
- };
- if(!writableSlot(uintptr_t(slot))||!writableSlot(uintptr_t(mode)))return false;
+    value<uint32_t>(code,write+4+r12-rsi)!=layout.position||value<uint32_t>(code,frozen-4)!=layout.position+8||
+    mode<=0||mode==slot||mode%8||!writableSlot(uintptr_t(mode)))return false;
  layout.mode=uintptr_t(mode);
  // Cover the preceding normal-path gate and the repeated count operand too.
  if(!listPrefix)listPrefix=int(list-loopCount);
@@ -169,6 +186,7 @@ bool SceneCameraReader::discover(Read read,uintptr_t image,uintptr_t managerRva)
  layout.managerSlot=uintptr_t(slot);if(!current(read)){layout.managerSlot=0;status="code_changed";return false;}status="ready";return true;
 }
 bool SceneCameraReader::sample(Read read,uintptr_t manager,SceneCameraPose& output){
+ if(!available())return false;
  status="code_changed";if(!current(read))return false;
  status="scene_identity";uintptr_t active=0;int64_t mode=-1;
  if(!get(read,layout.managerSlot,active)||active!=manager||!get(read,layout.mode,mode)||mode!=0)return false;

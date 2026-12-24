@@ -75,6 +75,8 @@ $known=@(($known+'0944a9b459517aa1fe8967331885b16db7b9f1c6e88037f36d0b85b4f890a0
 $known=@(($known+'dbf2f9f156d1cabc0b72db664cab756f4bc4f22264f65473eff534656b26886f') | Sort-Object -Unique)
 # StarSketch 0.3.6
 $known=@(($known+'b6407eb90dece1c20c24bfeff5274851f0c909120869efff42da61a4d04d3f0f') | Sort-Object -Unique)
+# Local 0.4.0 pen and co-op test build
+$known=@(($known+'6bd4b17f04f61861271a194dfaa440de3bafa11b002fe5e82fe5534df8741bcd') | Sort-Object -Unique)
 # These path-specific hashes come from verified older installers and identify remnants without a receipt.
 $knownRepairFiles=Get-Content -LiteralPath (Join-Path $root 'installer\known-repair-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $package=[ordered]@{product='StarSketch';schema=1;version=$Version;known_dll_sha256=@($known);game_exe_sha256=$runtime.game_exe_sha256;files=$files;known_repair_files=$knownRepairFiles}
@@ -90,7 +92,7 @@ try{
  $gzip=[IO.Compression.GZipStream]::new($buffer,[IO.Compression.CompressionMode]::Compress,$true)
  try{$gzip.Write($plugin,0,$plugin.Length)}finally{$gzip.Dispose()}
  $package.loader_plugin=[ordered]@{sha256=$hash;size=$plugin.Length;gzip_base64=[Convert]::ToBase64String($buffer.ToArray())}
- $package.known_loader_plugins=@('4fcf4133a7efbb2995ec93c2e946baf553af7efd9fd0456dc8fca86768e1f2c1','f14ec6335ae69e2b338127a14e803662b7e98292e1f28242ed0125c0fc36ccc8','deeb558b0522d1566772cb384c20d51c4a40881bdb3750591ebfecc01099d933','df67efa5afa98802cbda777e20bbb321cc085c67ea3ec04298d34f7a2c2dca2e',$hash | Sort-Object -Unique)
+ $package.known_loader_plugins=@('4fcf4133a7efbb2995ec93c2e946baf553af7efd9fd0456dc8fca86768e1f2c1','f14ec6335ae69e2b338127a14e803662b7e98292e1f28242ed0125c0fc36ccc8','deeb558b0522d1566772cb384c20d51c4a40881bdb3750591ebfecc01099d933','df67efa5afa98802cbda777e20bbb321cc085c67ea3ec04298d34f7a2c2dca2e','e7e4a1471297afa7a3395c0b654405f42b3d92e0fbbefb0806a1197e5778b81a',$hash | Sort-Object -Unique)
 }finally{$buffer.Dispose()}
 $archiveStem='StarSketch-'+$Version+'-installer'
 if($CompatibilityBinaryPath){

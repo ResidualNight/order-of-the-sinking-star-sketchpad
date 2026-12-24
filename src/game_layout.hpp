@@ -9,7 +9,8 @@ inline constexpr GameLayout GameLayouts[]={
  {"978b302fd0952e4ea8d869553aec875d9c635278a7d0f8cdb752f5a797a370aa",0xb744d0,"steam-26466613"},
  {"e5d5d928fab492fdd5ef978133e00c85b897144850aaed8b3291d758980c1a4a",0xb7b6f0,"steam-26787118"},
  {"69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64a6ae8",0xb6cd58,"steam-26825502"},
- {"ce1354b2da55db9c45c16c479de39c3b0857eed1f1dae07a43f61249259d16be",0xb81778,"steam-27423988",1336}
+ {"ce1354b2da55db9c45c16c479de39c3b0857eed1f1dae07a43f61249259d16be",0xb81778,"steam-27423988",1336},
+ {"7d7b2fcf7f8001771252d6d928be591018a360fa80374da7046f0504543a613e",0xb82658,"steam-27506648",1336}
 };
 inline const GameLayout* knownGameLayout(std::string_view hash){for(const auto& layout:GameLayouts)if(hash==layout.sha256)return &layout;return nullptr;}
 inline const char* gameLayoutName(uintptr_t managerRva){for(const auto& layout:GameLayouts)if(managerRva==layout.managerRva)return layout.name;return "unknown";}

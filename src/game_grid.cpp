@@ -40,13 +40,15 @@ bool pointerArray(uintptr_t address,int64_t maximum,std::vector<uintptr_t>&out){
 }
 }
 bool GameGridReader::readLevel(){
- if(adaptiveManager&&!sceneReader.current(read))return fail(ErrorId::EntityManagerUnavailable);
+ if(!managerRva||(adaptiveManager&&!sceneReader.current(read)))return fail(ErrorId::EntityManagerUnavailable);
  if(!get(image+managerRva,manager)||!manager)return fail(ErrorId::EntityManagerUnavailable);
  std::vector<uintptr_t> settings;if(!pointerArray(manager+0xdd0,4,settings))return fail(ErrorId::SettingsArrayUnavailable);
- uintptr_t selected=0;for(auto p:settings){uintptr_t owner=0,type=0;if(get(p+240,owner)&&owner==manager&&get(p+264,type)&&settingsNameOffset(read,type,settingsSize)){selected=p;break;}}
- struct Gridlike{int64_t x,y,count;uint8_t wrapping,pad[3];int32_t corner[3];}g{};
- if(!selected||!get(selected+816,g)||g.x<1||g.y<1||g.x>2048||g.y>2048||g.count!=g.x*g.y)return fail(ErrorId::SettingsGridInvalid);
- columns=int(g.x);rows=int(g.y);actors.clear();std::vector<uintptr_t> guys;
+ LevelIdentity level;
+ if(!readCurrentLevel(level))return fail(ErrorId::SettingsGridInvalid);
+ uintptr_t active=0;
+ if(!get(image+managerRva,active)||active!=manager||(levelValidated&&level!=pickerLevel))return fail(ErrorId::LevelChanged);
+ if(!levelValidated)pickerLevel=level;
+ columns=level.columns;rows=level.rows;actors.clear();std::vector<uintptr_t> guys;
  if(pointerArray(manager+0x920,32,guys))for(auto p:guys){uintptr_t owner=0;std::array<float,3>pos{};uint8_t destroyed=0;
   if(get(p+240,owner)&&owner==manager&&typeMatches(p,"Guy",1608)&&get(p,pos)&&get(p+280,destroyed)&&!destroyed&&std::all_of(pos.begin(),pos.end(),[](float v){return std::isfinite(v)&&std::abs(v)<10000;}))actors.push_back(pos);
  }
@@ -224,19 +226,20 @@ std::string GameGridReader::scanDiagnostic()const{
 }
 void GameGridReader::selectLayout(uintptr_t module,const GameLayout* known){
  image=module;checked=true;supported=known!=nullptr;
- const auto& base=known?*known:GameLayouts[0];
- managerRva=base.managerRva;settingsSize=base.settingsSize;adaptiveManager=false;
- if(known)return;
- // Retain the guarded legacy stack path when scene discovery is unavailable.
- adaptiveManager=sceneReader.discover(read,image,0);
- if(adaptiveManager){managerRva=sceneReader.discovered().managerSlot-image;settingsSize=0;}
+ adaptiveManager=false;
+ if(known){managerRva=known->managerRva;settingsSize=known->settingsSize;return;}
+ // Do not guess an old address after a missing or ambiguous proof.
+ managerRva=0;settingsSize=0;
+ sceneReader.discover(read,image,0);
+ adaptiveManager=sceneReader.hasManager();
+ if(adaptiveManager)managerRva=sceneReader.discovered().managerSlot-image;
 }
 void GameGridReader::verifyBuild(){
  if(!checked)selectLayout(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)),fingerprint());
 }
 bool GameGridReader::readCurrentLevel(LevelIdentity& identity){
  verifyBuild();
- return (!adaptiveManager||sceneReader.current(read))&&readValidatedLevel(read,image,identity,managerRva,settingsSize);
+ return managerRva&&(!adaptiveManager||sceneReader.current(read))&&readValidatedLevel(read,image,identity,managerRva,settingsSize,sceneReader.discovered().size);
 }
 bool GameGridReader::begin(float w,float h,bool overrideHeight,float z){
  cancelPicking();
@@ -247,7 +250,7 @@ bool GameGridReader::begin(float w,float h,bool overrideHeight,float z){
  error=ErrorId::None;diagnostic.clear();directionCategory=0;rejectedCameraOrientation=false;scanStats={};cameraDiagnostics={};levelValidated=false;planeSelected=false;stability.reset();++requestSerial;
  width=w;height=h;heightOverride=overrideHeight;forcedZ=z;started=GetTickCount64();lastScan=started;
  verifyBuild();if(!readLevel())return false;
- if(!readCurrentLevel(pickerLevel))return fail(ErrorId::LevelChanged);levelValidated=true;
+ if(!localizationContext())return false;levelValidated=true;
  if(!adaptiveManager)sceneReader.discover(read,image,managerRva);
  scenePoseValid=sceneReader.available()&&sceneReader.sample(read,manager,scenePose);
  std::vector<Candidate> live;for(auto c:candidates){auto frame=std::make_unique<CameraFrame>();if(!read(c.address,frame->f.data(),960)){cameraDiagnostics.record(CameraStage::Cache,{CameraValidation::Invalid,CameraReject::ReadFailure},nullptr,0,0,GetLastError());continue;}observeScene(c.address,*frame);if(acceptsCamera(*frame,CameraStage::Cache))live.push_back({c.address,frame->frame(),frame->f[211],frame->sourceType()});}
@@ -301,7 +304,7 @@ GameGridState GameGridReader::pollCandidate(Grid& grid){
  uintptr_t activeManager=0;if(!get(image+managerRva,activeManager)||activeManager!=manager){fail(ErrorId::LevelChanged);return GameGridState::Unavailable;}
  grid=gridFromCamera(*best,width,height,planeZ,true);if(!grid.usable())return recoverOrWait(ErrorId::ProjectedGridInvalid);
  directionCategory=cameraOrientation(*best).category;
- char message[560];std::snprintf(message,sizeof(message),"game_data layout=%s verified_build=%d frame=%u logical=%dx%d z=%.3f render=%.0fx%.0f output=%.0fx%.0f candidates=%zu manager=0x%llx direction_category=%u manual_direction=%d source_type=%u source=%s capture=%s capture_age_ms=%llu",layoutName(),supported?1:0,best->frame(),columns,rows,planeZ,1.f/best->f[216],1.f/best->f[217],width,height,candidates.size(),static_cast<unsigned long long>(manager),unsigned(directionCategory),directionCategory?1:0,best->sourceType(),cameraSourceName(best->sourceType()),CameraStageNames[size_t(capturedStage)],static_cast<unsigned long long>(now-capturedAt));diagnostic=message;return GameGridState::Ready;
+ char message[560];std::snprintf(message,sizeof(message),"game_data layout=%s verified_build=%d frame=%u logical=%dx%d z=%.3f render=%.0fx%.0f output=%.0fx%.0f candidates=%zu direction_category=%u manual_direction=%d source_type=%u source=%s capture=%s capture_age_ms=%llu",layoutName(),supported?1:0,best->frame(),columns,rows,planeZ,1.f/best->f[216],1.f/best->f[217],width,height,candidates.size(),unsigned(directionCategory),directionCategory?1:0,best->sourceType(),cameraSourceName(best->sourceType()),CameraStageNames[size_t(capturedStage)],static_cast<unsigned long long>(now-capturedAt));diagnostic=message;return GameGridState::Ready;
 }
 GameGridState GameGridReader::previewResult(){
  error=ErrorId::None;diagnostic="camera_preview manual_confirmation=1 scene="+std::to_string(sceneChoice?1:0)+" stack_choices="+std::to_string(choices.size());

@@ -21,6 +21,9 @@ struct GameGridReaderTestAccess {
   assert(reader.supported&&reader.managerRva==managerRva);
   reader.candidates={{reinterpret_cast<uintptr_t>(camera),camera->frame(),camera->f[211]}};
  }
+ static void unknownImage(GameGridReader& reader,uintptr_t image,CameraFrame* camera){
+  reader.selectLayout(image,nullptr);append(reader,camera);
+ }
  static void preferOriginal(GameGridReader& reader){reader.preferScene=false;}
  static void settle(GameGridReader& reader){reader.settleCamera=true;reader.preferScene=true;}
  static void elapsed(GameGridReader& reader,uint64_t ms){reader.started=GetTickCount64()-ms;reader.lastScan=GetTickCount64();}
@@ -49,8 +52,19 @@ struct GameGridReaderTestAccess {
  }
 };
 }
+void checkManagerOnly(uintptr_t image,size_t proof){
+ auto camera=std::make_unique<CameraFrame>(gameCameraFixture());
+ GameGridReader reader;GameGridReaderTestAccess::unknownImage(reader,image,camera.get());
+ assert(reader.buildWarning()==ErrorId::UnsupportedGameBuild&&reader.begin(3840,2160,true,1));
+ Grid grid;assert(reader.poll(grid)==GameGridState::Waiting&&!grid.usable());
+ uint32_t next=camera->frame()+1;std::memcpy(camera->f.data()+225,&next,4);camera->f[211]+=.016f;
+ assert(reader.poll(grid)==GameGridState::Ready&&grid.usable());
+ auto& evidence=*reinterpret_cast<unsigned char*>(image+proof);
+ evidence^=1;LevelIdentity level;assert(!reader.readCurrentLevel(level));evidence^=1;
+}
 void checkSceneCameraReaderFixture(uintptr_t image,CameraFrame* raw,const SceneCameraPose& pose,uintptr_t managerRva){
  GameGridReader reader;GameGridReaderTestAccess::sceneImage(reader,image,raw,managerRva);
+ assert(reader.buildWarning()==ErrorId::None);
  *raw={};assert(reader.begin(3840,2160,false,1)); // No actors or stack metadata.
  Grid grid;assert(reader.poll(grid)==GameGridState::Preview&&reader.error==ErrorId::None&&!grid.usable());
  auto independent=reader.pickerOptions();assert(independent.size()==1&&independent[0].scenePose&&!independent[0].sceneCorroborated);

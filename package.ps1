@@ -42,6 +42,6 @@ try{
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$entryName,[IO.Compression.CompressionLevel]::Optimal) | Out-Null
     }
 }finally{$zip.Dispose();$stream.Dispose()}
-$manifest=[ordered]@{version=$Version;archive=[IO.Path]::GetFileName($archive);archive_sha256=(Get-FileHash -LiteralPath $archive).Hash.ToLower();dll_sha256=(Get-FileHash -LiteralPath $BinaryPath).Hash.ToLower();game_exe_sha256='ce1354b2da55db9c45c16c479de39c3b0857eed1f1dae07a43f61249259d16be'}
+$manifest=[ordered]@{version=$Version;archive=[IO.Path]::GetFileName($archive);archive_sha256=(Get-FileHash -LiteralPath $archive).Hash.ToLower();dll_sha256=(Get-FileHash -LiteralPath $BinaryPath).Hash.ToLower();game_exe_sha256='7d7b2fcf7f8001771252d6d928be591018a360fa80374da7046f0504543a613e'}
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory ('StarSketch-'+$Version+'-manifest.json')) -Encoding UTF8
 Write-Output $archive

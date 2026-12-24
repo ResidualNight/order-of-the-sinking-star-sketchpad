@@ -18,7 +18,7 @@ inline void checkLevelWatch(){
  LevelIdentity a;
  for(const auto& layout:GameLayouts){assert(knownGameLayout(layout.sha256)==&layout);
  assert(std::string(gameLayoutName(layout.managerRva))==layout.name);
- const bool updated=layout.managerRva==0xb81778;
+ const bool updated=layout.managerRva==0xb81778||layout.managerRva==0xb82658;
  const uintptr_t nameOffset=updated?1304:1296;
  assert(layout.settingsSize==(updated?1336:1320));
  auto fixture=[&](){Memory m;m.managerRva=layout.managerRva;uintptr_t manager=0x200000,entity=0x300000,type=0x400000,list=0x210000,typenameAt=0x410000,nameAt=0x420000;

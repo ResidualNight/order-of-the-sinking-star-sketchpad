@@ -24,10 +24,12 @@ private:
 public:
  bool current(Read)const;
  const char* status="not_attempted";
- // A zero expected RVA derives the manager slot from the complete scene proof.
+ // A missing camera gate may leave a separately verified manager for stack
+ // sampling. In that case discover() and available() both remain false.
  bool discover(Read,uintptr_t image,uintptr_t managerRva=0xb69600);
  bool sample(Read,uintptr_t manager,SceneCameraPose& output);
- bool available()const{return layout.managerSlot!=0;}
+ bool hasManager()const{return layout.managerSlot!=0;}
+ bool available()const{return hasManager()&&layout.mode!=0;}
  const Layout& discovered()const{return layout;}
 };
 }
