@@ -200,7 +200,7 @@ LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM wparam,LPARAM lparam
     if(message==WM_MOUSEMOVE||message==WM_MOUSELEAVE)return 0;
     if(polledButton(message)){
      if(sketch::PenInput::promotedMouse(GetMessageExtraInfo()))return 0;
-     if(stylus.button<0)stylus.reset(io);
+     if(stylus.button<0)stylus.resumeMouse(io,lparam);
     }
    }
   }

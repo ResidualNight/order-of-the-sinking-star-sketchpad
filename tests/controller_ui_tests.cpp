@@ -10,6 +10,14 @@ static PadInput neutral(){PadInput in;in.connected=true;return in;}
 static void frame(App&a,PadInput in=neutral(),float w=1920,float h=1080){auto&io=ImGui::GetIO();io.DisplaySize={w,h};io.DeltaTime=1.f/60;a.padPrepare(in);ImGui::NewFrame();a.frame(w,h);ImGui::Render();if(a.wantExit){a.wantExit=false;a.setEditing(false);}}
 static void press(App&a,uint16_t key){auto in=neutral();in.buttons=key;frame(a,in);frame(a);frame(a);}
 static void rt(App&a){auto in=neutral();in.rt=255;frame(a,in);frame(a);}
+static void cooperativeLayout(){
+ Context context;App a;frame(a);a.setCoop(true);a.gridRefresh.cancel();
+ for(auto size:{ImVec2(600,450),ImVec2(720,1080),ImVec2(1920,1080)}){
+  frame(a,{},size.x,size.y);frame(a,{},size.x,size.y);
+  auto bar=ImGui::FindWindowByName("##TeamBar");
+  assert(bar&&bar->Active&&bar->DC.CursorMaxPos.y<=bar->InnerClipRect.Max.y+.5f);
+ }
+}
 static void open(App&a){frame(a);a.openFromPad();a.gridRefresh.cancel();a.status.clear();frame(a);frame(a);assert(a.padLayout&&a.padPointer&&a.padReady);}
 static void tools(){Context context;App a;open(a);a.padCursor={700,400};rt(a);assert(a.document.marks.size()==1&&a.document.marks[0].kind==Kind::Pin);press(a,padui::Y);assert(a.document.marks.empty());a.document.redo();assert(a.document.marks.size()==1);
  a.choosePadTool(1);frame(a);a.padCursor={600,350};rt(a);assert(a.drawing&&a.document.marks.size()==1);a.padCursor={800,450};frame(a);rt(a);assert(!a.drawing&&a.document.marks.size()==2&&a.document.marks.back().kind==Kind::Arrow);
@@ -135,4 +143,4 @@ static void finalUiBoundary(){Context c;App a;open(a);a.gridEnabled=false;a.padC
  a.choosePadTool(3);frame(a);a.grid.valid=true;a.grid.origin={500,900};a.grid.u={50,0};a.grid.v={0,50};a.gridEnabled=a.gridConfirmed=true;a.padCursor={500,900};frame(a,draw);a.padCursor={1400,1050};frame(a,draw);frame(a);assert(a.document.marks.size()==2);press(a,padui::Y);assert(a.document.marks.empty()&&a.document.nextNumber==1);
 }
 static void finalPopupLifecycle(){Context c;App a;open(a);press(a,padui::A);auto&g=*ImGui::GetCurrentContext();ImGuiWindow*body=nullptr;for(auto w:g.Windows)if(w->ParentWindow&&std::string(w->Name).find("##padContents")!=std::string::npos)body=w;auto id=body->GetID("清空所有标记...");for(int i=0;i<40&&g.NavId!=id;++i)press(a,padui::Down);press(a,padui::A);assert(a.padConfirmClear);a.setEditing(false);frame(a);frame(a);assert(g.OpenPopupStack.empty());a.openFromPad();frame(a);frame(a);press(a,padui::A);assert(a.padQuick&&!a.padConfirmClear&&g.OpenPopupStack.empty());press(a,padui::B);assert(!a.padQuick&&a.editing);}
-int main(){for(bool trickle:{false,true}){productionQueue=trickle;finalUiBoundary();finalPopupLifecycle();auditConfirmRebind();auditKeyboardHistoryFences();auditNumberGesture();auditBindings();auditHistory();auditMixedUndo();rebindNavigation();restartAndWholeErase();bindingsTests();wheelStyle();wheelTests();movement();tools();lifecycle();layout();navigation();}std::puts("controller UI (immediate and production queued input): tools/history, two-point arrow, grouped numbering/erase, menu guards, disconnect/rearm, mode/preferences, projected stepping seven layouts and radial hold/release/actions/cancellation passed");}
+int main(){for(bool trickle:{false,true}){productionQueue=trickle;cooperativeLayout();finalUiBoundary();finalPopupLifecycle();auditConfirmRebind();auditKeyboardHistoryFences();auditNumberGesture();auditBindings();auditHistory();auditMixedUndo();rebindNavigation();restartAndWholeErase();bindingsTests();wheelStyle();wheelTests();movement();tools();lifecycle();layout();navigation();}std::puts("controller UI (immediate and production queued input): tools/history, two-point arrow, grouped numbering/erase, menu guards, disconnect/rearm, mode/preferences, projected stepping seven layouts and radial hold/release/actions/cancellation passed");}

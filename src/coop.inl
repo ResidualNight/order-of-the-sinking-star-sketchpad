@@ -105,7 +105,7 @@ void App::coopBar(float w,float h){
  };
  pick("画笔",Kind::Stroke);pick("激光笔",Kind::Stroke,true);
  pick("箭头",Kind::Arrow);pick("星标",Kind::Pin);pick("编号",Kind::Number);
- if(narrow)ImGui::NewLine();
+ // The first colour starts the second row by omitting SameLine in narrow windows.
  for(int i=0;i<5;++i){
   if(!narrow||i)ImGui::SameLine();
   ImGui::PushID(i);auto c=ImGui::ColorConvertU32ToFloat4(colors[i]);

@@ -30,6 +30,13 @@ struct PenInput {
  void reset(ImGuiIO&io){
   changeButton(io,-1);id=0;nearby=false;last=0;
  }
+ // A real mouse click can follow pen-up before we accept WM_MOUSEMOVE again.
+ // The Win32 backend queues button state only, so queue its client position first.
+ void resumeMouse(ImGuiIO&io,LPARAM pos){
+  reset(io);
+  io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+  io.AddMousePosEvent(float(SHORT(LOWORD(pos))),float(SHORT(HIWORD(pos))));
+ }
  bool feed(ImGuiIO&io,UINT msg,UINT32 pointer,POINT pos,POINTER_FLAGS flags,PEN_FLAGS pen,ULONGLONG now){
   if(button>=0&&id!=pointer)return false;
   if(msg==WM_POINTERCAPTURECHANGED||msg==WM_POINTERLEAVE||(flags&POINTER_FLAG_CANCELED)){

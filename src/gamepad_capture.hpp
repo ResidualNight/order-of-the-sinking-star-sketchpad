@@ -16,7 +16,7 @@ class CaptureFilter {
   XINPUT_GAMEPAD output{};
  };
  std::array<Slot,4> slots{};
- bool capturing=false;
+ bool capturing=false,cooperative=false;
  static bool moved(SHORT x,SHORT y,int deadzone) {
   return int64_t(x)*x+int64_t(y)*y>int64_t(deadzone)*deadzone;
  }
@@ -36,7 +36,8 @@ class CaptureFilter {
   }
  }
 public:
- void setCapturing(bool value) {
+ void setCapturing(bool value,bool coop=false) {
+  cooperative=coop&&!value;
   if(capturing==value)return;
   capturing=value;
   for(auto&s:slots) {
@@ -47,7 +48,7 @@ public:
  }
  bool isCapturing()const{return capturing;}
  // Failure recovery explicitly abandons capture and fences.
- void failOpen() {capturing=false;for(auto&s:slots){s.fence=false;s.guardReconnect=false;s.buttons=0;s.left=s.right=s.lt=s.rt=false;}}
+ void failOpen() {capturing=cooperative=false;for(auto&s:slots){s.fence=false;s.guardReconnect=false;s.buttons=0;s.left=s.right=s.lt=s.rt=false;}}
  void observe(DWORD index,DWORD result,const XINPUT_STATE&raw) {
   if(index>=slots.size())return;
   auto&s=slots[index];
@@ -71,6 +72,9 @@ public:
    if(s.right)value.sThumbRX=value.sThumbRY=0;
    if(s.lt)value.bLeftTrigger=0;
    if(s.rt)value.bRightTrigger=0;
+   // Resume physical packet numbers once this slot no longer needs masking.
+   // Keep the reconnect guard and the last accepted output for stale queries.
+   if(cooperative&&!transformed&&!s.buttons&&!s.left&&!s.right&&!s.lt&&!s.rt)s.managed=false;
   }
   if(!s.haveOutput){s.packet=state.dwPacketNumber+((transformed||(s.managed&&!equal(value,state.Gamepad)))?1u:0u);s.haveOutput=true;}
   else if(!s.managed)s.packet=state.dwPacketNumber;

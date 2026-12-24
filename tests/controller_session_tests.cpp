@@ -36,7 +36,9 @@ int main(int argc,char**argv){
  };
  assert(app.bindings.assign(Action::Pen,{ImGuiKey_F8}));key(ImGuiKey_F8);assert(!app.coop);
  app.bindings.reset();
+ raw.dwPacketNumber=64;raw.Gamepad.sThumbLX=21000;setter(2,&raw,0);
  key(ImGuiKey_F8);assert(app.coop&&app.editing&&!app.coopHidden);app.gridRefresh.cancel();
+ passthrough(); // A stick already controlling gameplay must not get fenced.
  auto markCount=app.document.marks.size();
  raw.dwPacketNumber=65;raw.Gamepad={WORD(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y),230,240,20000,-30000,27890,19500};setter(2,&raw,0);
  for(int i=0;i<20;++i){passthrough();frame();}
@@ -66,7 +68,31 @@ int main(int argc,char**argv){
  raw={};setter(2,&raw,0);key(ImGuiKey_F8);assert(!app.coop&&!app.editing);
  key(ImGuiKey_E);assert(app.editing&&pad::capturing());key(ImGuiKey_E);assert(!app.editing&&!pad::capturing());
  game(2,&out);frame();raw.Gamepad.bLeftTrigger=raw.Gamepad.bRightTrigger=240;setter(2,&raw,0);assert(game(2,&out)==0&&pad::openRequest());frame();assert(app.padPointer&&pad::capturing());
- key(ImGuiKey_F8);assert(app.coop&&app.editing);passthrough();
+ // Entry triggers and other controls owned by solo drawing must not reach
+ // gameplay on F8. Other controls remain usable without waiting for all of them.
+ raw.Gamepad.wButtons=XINPUT_GAMEPAD_X;raw.Gamepad.sThumbLX=21000;setter(2,&raw,0);
+ key(ImGuiKey_F8);assert(app.coop&&app.editing&&!pad::capturing()&&!pad::openRequest());
+ auto fenced=[&](){
+  assert(game(2,&out)==0&&out.Gamepad.wButtons==0&&out.Gamepad.sThumbLX==0);
+  assert(!out.Gamepad.bLeftTrigger&&!out.Gamepad.bRightTrigger);
+ };
+ fenced();
+ raw.Gamepad.wButtons|=XINPUT_GAMEPAD_B;raw.Gamepad.bLeftTrigger=0;raw.Gamepad.sThumbRX=17000;setter(2,&raw,0);
+ assert(game(2,&out)==0&&out.Gamepad.wButtons==XINPUT_GAMEPAD_B&&out.Gamepad.sThumbRX==17000);
+ assert(!out.Gamepad.sThumbLX&&!out.Gamepad.bRightTrigger);
+ raw.Gamepad.bLeftTrigger=210;setter(2,&raw,0);
+ assert(game(2,&out)==0&&out.Gamepad.bLeftTrigger==210&&!out.Gamepad.bRightTrigger);
+ setter(2,&raw,ERROR_DEVICE_NOT_CONNECTED);assert(game(2,&out)==ERROR_DEVICE_NOT_CONNECTED);
+ setter(2,&raw,0);fenced();assert(!out.Gamepad.sThumbRX);
+ raw={};raw.dwPacketNumber=101;setter(2,&raw,0);passthrough();
+ raw.dwPacketNumber=102;raw.Gamepad.bLeftTrigger=raw.Gamepad.bRightTrigger=240;setter(2,&raw,0);passthrough();
+ // A normal solo exit may already have armed its fence before switching.
+ raw={};setter(2,&raw,0);key(ImGuiKey_F8);key(ImGuiKey_E);assert(pad::capturing());
+ raw.Gamepad.sThumbLX=21000;setter(2,&raw,0);key(ImGuiKey_E);assert(!app.editing&&!pad::capturing());
+ fenced();key(ImGuiKey_F8);assert(app.coop);fenced();
+ raw.Gamepad={};setter(2,&raw,0);passthrough();
+ raw.dwPacketNumber=103;raw.Gamepad.sThumbLX=21000;setter(2,&raw,0);passthrough();
+ std::puts("PASS: cooperative mode preserves held solo controls until release, including reconnect and pre-existing fences");
  std::puts("PASS: cooperative XInput packet equality during simultaneous mouse strokes, toolbar, laser expiry/history, focus, reconnect, solo capture and LT+RT restoration");
  controller::cancel(app);pad::remove();ImGui::DestroyContext();std::puts("controller session: slot-2 trigger entry, no opening paint, draw, B exit, release/movement, pending focus loss and disconnect passed");
 }

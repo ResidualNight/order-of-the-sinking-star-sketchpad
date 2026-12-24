@@ -465,6 +465,13 @@ static void checkNativePen(){
   assert(!app.drawing&&!io.MouseDown[0]&&app.document.marks.size()==1);
   assert(app.document.marks.front().points.size()==3);
   assert(!pen.owns(now+190));
+  // Immediate real click at another location while the pen still owns movements.
+  assert(pen.owns(now+10));
+  pen.resumeMouse(io,MAKELPARAM(1040,680));
+  io.AddMouseButtonEvent(0,true);frame(app);frame(app);
+  assert(!pen.owns(now+10)&&app.drawing&&io.MouseSource==ImGuiMouseSource_Mouse);
+  assert(app.current.points.front().x==1040&&app.current.points.front().y==680);
+  io.AddMouseButtonEvent(0,false);frame(app);frame(app);
   sample(WM_POINTERDOWN,750,520,POINTER_FLAG_INCONTACT,PEN_FLAG_ERASER);
   assert(io.MouseDown[1]&&!io.MouseDown[0]&&app.erasing);
   sample(WM_POINTERCAPTURECHANGED,750,520);assert(!io.MouseDown[1]&&!app.erasing);

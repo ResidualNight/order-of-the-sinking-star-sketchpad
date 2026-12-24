@@ -224,13 +224,20 @@ void enableEntry(bool enabled){
 }
 unsigned openRequest(){return get().open.load();}
 void acknowledgeOpen(){get().open=0;}
-void setCapturing(bool value) {
+static void setCaptureMode(bool value,bool coop) {
  auto&b=get();AcquireSRWLockExclusive(&b.registry);
- value=value&&b.enabled.load()&&!b.degraded.load();b.capture=value;
- if(value)b.bypass=false;
- for(unsigned i=0;i<b.count;++i){auto&e=b.endpoints[i];AcquireSRWLockExclusive(&e.lock);++e.epoch;e.filter.setCapturing(value);ReleaseSRWLockExclusive(&e.lock);}
+ const bool available=b.enabled.load()&&!b.degraded.load();
+ // A pending trigger entry can already have captured an endpoint even if
+ // the UI has not acknowledged it. Route queries through the filter before
+ // clearing the pending request, including during the transition itself.
+ if(available&&(value||coop))b.bypass=false;
+ if(coop)enableEntry(false);
+ value=value&&available;b.capture=value;
+ for(unsigned i=0;i<b.count;++i){auto&e=b.endpoints[i];AcquireSRWLockExclusive(&e.lock);++e.epoch;e.filter.setCapturing(value,coop&&available);ReleaseSRWLockExclusive(&e.lock);}
  ReleaseSRWLockExclusive(&b.registry);
 }
+void setCapturing(bool value){setCaptureMode(value,false);}
+void enterCoop(){setCaptureMode(false,true);}
 void failOpen() {
  auto&b=get();enableEntry(false);b.open=0;AcquireSRWLockExclusive(&b.registry);b.capture=false;b.bypass=true;
  for(unsigned i=0;i<b.count;++i){auto&e=b.endpoints[i];AcquireSRWLockExclusive(&e.lock);++e.epoch;e.filter.failOpen();ReleaseSRWLockExclusive(&e.lock);}

@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.3.6',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath,[string]$LoaderBinaryPath,[string]$LocalLoaderArchive,[string]$GitHubLoaderArchive)
+param([ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.4.0',[string]$RuntimeArchive,[string]$OutputDirectory,[string]$CompatibilityBinaryPath,[string]$LoaderBinaryPath,[string]$LocalLoaderArchive,[string]$GitHubLoaderArchive)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 if(!$OutputDirectory){$OutputDirectory=Join-Path $root 'dist'}

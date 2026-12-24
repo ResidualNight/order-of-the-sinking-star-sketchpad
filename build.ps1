@@ -7,7 +7,7 @@ if(!(Test-Path -LiteralPath $compiler)){throw 'Compiler missing. Run ./setup.ps1
 $imgui=Join-Path $root 'third_party\imgui-1.91.9b'
 $out=Join-Path $root 'build'
 [IO.Directory]::CreateDirectory($out)|Out-Null
-$common=@('-std=c++17','-O2','-static','-fms-extensions','-DUNICODE','-D_UNICODE','-DNOMINMAX',('-I'+(Join-Path $root 'src')),('-I'+$imgui))
+$common=@('-std=c++17','-O2','-static','-fms-extensions','-DUNICODE','-D_UNICODE','-D_WIN32_WINNT=0x0602','-DWINVER=0x0602','-DNOMINMAX',('-I'+(Join-Path $root 'src')),('-I'+$imgui))
 $sources=@('src\native.cpp','src\gamepad_bridge.cpp','src\controller_probe.cpp','src\controller_runtime.cpp','src\feedback.cpp','src\ui.cpp','src\controller_ui.cpp','src\game_grid.cpp','src\scene_camera.cpp','src\game_grid_worker.cpp','src\update_check.cpp','src\preferences.cpp','third_party\imgui-1.91.9b\imgui.cpp','third_party\imgui-1.91.9b\imgui_draw.cpp','third_party\imgui-1.91.9b\imgui_tables.cpp','third_party\imgui-1.91.9b\imgui_widgets.cpp','third_party\imgui-1.91.9b\backends\imgui_impl_dx12.cpp','third_party\imgui-1.91.9b\backends\imgui_impl_win32.cpp')|ForEach-Object{Join-Path $root $_}
 $entry=if($LoaderTrial){'-DSTARSKETCH_LOADER_TRIAL'}else{Join-Path $root 'src\dxgi.def'}
 $outputName=if($LoaderTrial){'StarSketch.dll'}else{'dxgi.dll'}

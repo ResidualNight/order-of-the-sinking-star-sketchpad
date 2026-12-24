@@ -9,12 +9,12 @@ namespace {unsigned endpoint=0,slot=0;bool selected=false;ULONGLONG retryAt=0;Pa
 void cancel(App&app){if(app.coop){app.resetPadGesture();last={};return;}pad::enableEntry(false);pad::acknowledgeOpen();pad::setCapturing(false);app.resetPadGesture();last={};}
 void synchronize(App&app,bool foreground){
  if(app.coop){
-  // Switch the existing bridge to its transparent state once. Do not impose
-  // the solo release fence on a player who is already holding a stick.
-  if(!app.coopBypassed){pad::failOpen();app.coopBypassed=true;selected=false;last={};}
+  // Keep any held solo controls fenced. A player entering directly from
+  // gameplay has no capture to release and keeps full control immediately.
+  if(!app.coopBypassed){pad::enterCoop();app.coopBypassed=true;selected=false;last={};}
   return;
  }
- app.coopBypassed=false;
+ if(app.coopBypassed){pad::setCapturing(false);app.coopBypassed=false;}
  if(!foreground){app.setEditing(false);cancel(app);return;}
  if(pad::capturing()!=app.editing)pad::setCapturing(app.editing);
  pad::enableEntry(app.padEntryEnabled&&!app.editing);

@@ -13,6 +13,7 @@ enum class CachedHook { Unsupported, Pending, Attached, Conflict, Unavailable };
 // Called on the initialization/render owner thread, never from query callbacks.
 CachedHook attachCachedGameState(HMODULE consumer);
 void setCapturing(bool enabled);
+void enterCoop();
 void enableEntry(bool enabled);
 // Encoded endpoint*4+slot+1; request holds all game inputs neutral until acknowledged.
 unsigned openRequest();
