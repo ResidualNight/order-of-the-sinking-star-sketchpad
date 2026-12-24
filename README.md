@@ -93,6 +93,8 @@ An in-game sketchpad for **[Order of the Sinking Star](https://store.steampowere
 
 ### 键鼠操作
 
+绘画时可直接使用 Windows 数位笔。悬停移动光标，笔尖落下绘制，倒转笔或按住侧键落笔模拟右键（默认擦除）。没有原生笔消息的驱动仍可使用鼠标兼容模式。
+
 以下为 0.3.6 的默认键鼠键位；旧版编号星标现拆分为 P 星标和 N 编号。除进入/退出外，工具快捷键只在绘画模式下生效。
 
 | 按键 | 功能 |

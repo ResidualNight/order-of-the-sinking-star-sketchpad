@@ -18,6 +18,7 @@
 #include "controller_runtime.hpp"
 #include "controller_glyphs.hpp"
 #include "input_isolation.hpp"
+#include "pen_input.hpp"
 #include <atomic>
 #include <mutex>
 #include <map>
@@ -33,6 +34,7 @@ HMODULE ownModule=nullptr,realDxgi=nullptr;std::recursive_mutex renderMutex;std:
 ULONGLONG lastMouseMessage[3]{};std::atomic<bool> editing{false};HIMC savedImeContext=nullptr;bool imeDetached=false;sketch::App app;sketch::GameGridWorker gameGrid;sketch::FeedbackLauncher feedback;sketch::PreferenceStore preferences;WNDPROC previousWndProc=nullptr;HWND gameWindow=nullptr;
 sketch::GameWindowInput gameWindowInput;
 sketch::ForegroundKeyboard overlayKeyboard;
+sketch::PenInput stylus;
 #ifdef STARSKETCH_LOADER_TRIAL
 std::wstring gameDirectory();
 std::wstring basePath(){return gameDirectory();}
@@ -112,6 +114,7 @@ void setEditing(bool enabled){
   movementStopPending=true;
   PostMessageW(gameWindow,StopMovementMessage,0,0);
  }
+ if(!enabled&&ImGui::GetCurrentContext())stylus.reset(ImGui::GetIO());
  app.setEditing(enabled);
  if(!enabled)sketch::controller::cancel(app);
  if(!enabled){auto error=preferences.update(app,sketch::GridRefresh::now(),true);if(error!=sketch::ErrorId::None)log("%s",sketch::errorMessage(error).c_str());}
@@ -139,6 +142,11 @@ void pollKeyboard(){
   io.AddKeyEvent(key.key,state.down);
  }
  gameWindowInput.sampleMovement(heldMovement,editing.load());
+ if(editing.load()&&stylus.owns(GetTickCount64())){
+  // Drain the compatibility tap bits so they cannot replay when polling resumes.
+  GetAsyncKeyState(VK_LBUTTON);GetAsyncKeyState(VK_RBUTTON);
+  return;
+ }
  static bool mousePrevious[3]{};int mouseKeys[]={VK_LBUTTON,VK_RBUTTON,VK_MBUTTON};for(int button=0;button<3;button++){SHORT state=GetAsyncKeyState(mouseKeys[button]);bool down=foreground&&(state&0x8000);if(GetTickCount64()-lastMouseMessage[button]<200){mousePrevious[button]=down;continue;}if(foreground&&editing.load()&&!mousePrevious[button]&&!down&&(state&1)){io.AddMouseButtonEvent(button,true);io.AddMouseButtonEvent(button,false);}else io.AddMouseButtonEvent(button,down);mousePrevious[button]=down;}
 }
 void saveDiagnosticCapture(const sketch::Image&image){wchar_t directory[32768];DWORD length=GetEnvironmentVariableW(L"STARSKETCH_CAPTURE_DIR",directory,32768);if(!length||length>=32768)return;std::wstring path=std::wstring(directory,length)+L"\\game-grid-capture.bmp";HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE)return;
@@ -183,6 +191,19 @@ LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM wparam,LPARAM lparam
    setEditing(false);
   }
   active=editing.load();
+  if(active&&ImGui::GetCurrentContext()){
+   auto&io=ImGui::GetIO();
+   if(message==WM_CANCELMODE)stylus.reset(io);
+   if(stylus.handle(window,io,message,wparam,lparam))return 0;
+   // Ignore promoted mouse duplicates, but allow real mouse clicks after pen-up.
+   if(stylus.owns(GetTickCount64())){
+    if(message==WM_MOUSEMOVE||message==WM_MOUSELEAVE)return 0;
+    if(polledButton(message)){
+     if(sketch::PenInput::promotedMouse(GetMessageExtraInfo()))return 0;
+     if(stylus.button<0)stylus.reset(io);
+    }
+   }
+  }
   if(message==WM_INPUT&&gameWindowInput.blocksRaw(active,reinterpret_cast<HRAWINPUT>(lparam),GetRawInputData))
    return DefWindowProcW(window,message,wparam,lparam);
   blockForGame=gameWindowInput.blocks(active,message,wparam,lparam);
@@ -249,7 +270,9 @@ public:
     log("Game resolution changed: %llux%u -> %llux%u; grid refresh scheduled",(unsigned long long)renderWidth,renderHeight,(unsigned long long)desc.Width,desc.Height);
    }
    renderWidth=desc.Width;renderHeight=desc.Height;
-   ImGui_ImplDX12_NewFrame();ImGui_ImplWin32_NewFrame();sketch::controller::poll(app,GetForegroundWindow()==gameWindow);if(app.editing!=editing.load())setEditing(app.editing);ImGui::NewFrame();
+   ImGui_ImplDX12_NewFrame();ImGui_ImplWin32_NewFrame();
+   if(editing.load()&&GetForegroundWindow()==gameWindow)stylus.refresh(ImGui::GetIO());
+   sketch::controller::poll(app,GetForegroundWindow()==gameWindow);if(app.editing!=editing.load())setEditing(app.editing);ImGui::NewFrame();
    auto&io=ImGui::GetIO();app.resize(io.DisplaySize.x,io.DisplaySize.y);
    // Process-lifetime state: workers hold a module reference and publish only an
    // atomic numeric version. Network I/O and parsing never run on this thread.
