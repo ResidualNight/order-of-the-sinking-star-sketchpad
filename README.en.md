@@ -73,6 +73,8 @@ Always exit the game before installing, updating, or uninstalling with either me
 
 **Native Windows pen input.** While drawing, hover a Windows pen to position the cursor and touch the tablet to draw. Invert the pen or hold the barrel button during contact for right-click (erase by default). Drivers that only send mouse events still use the mouse path.
 
+Under **键位与设置 → 数位笔压感与平滑**, enable pressure-sensitive width and smoothing independently. Both default to off. The settings and smoothing strength persist. Only freehand pen strokes use these options. Missing pressure falls back to fixed width. Faster movements receive less smoothing.
+
 Usable candidate grids are adopted automatically. Use **网格精调** (Grid fine tuning) to choose stretch, centered letterboxing or centered cropping; changes apply immediately. Scene cameras also let you select the actual game-image aspect, while the original method uses the internal aspect it reads. For a centered 2560×1440 image inside a 2560×1600 window, select 16:9 and **居中黑边** (Centered letterboxing). Black bars are not detected automatically. Changing aspect or fit rebuilds the grid and resets lower-level fine tuning, so select the mapping before adjusting spacing. Mapping and geometry remain session-only.
 
 ### Local co-op

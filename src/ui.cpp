@@ -248,6 +248,18 @@ void App::numberCells(Point cell){
  numberLast=cell;numberConnected=true;
 }
 void App::drawMark(ImDrawList*dl,const Mark&m,bool preview){if(m.points.empty())return;float alpha=markOpacity*(preview?.65f:1.f);ImU32 ink=faded(m.color,alpha);
+ if(m.kind==Kind::Stroke&&std::any_of(m.points.begin(),m.points.end(),[](Point p){return p.inkScale!=1;})){
+  for(size_t i=0;i<m.points.size();++i){
+   auto p=m.points[i];
+   if(i){
+    auto prev=m.points[i-1];
+    dl->AddLine(im(prev),im(p),ink,std::max(.6f,m.width*.5f*(prev.inkScale+p.inkScale)));
+   }
+   float r=m.width*.5f*p.inkScale;
+   if(r>=1||m.points.size()==1)dl->AddCircleFilled(im(p),std::max(.5f,r),ink,12);
+  }
+  return;
+ }
  if(m.kind==Kind::Stroke){if(m.points.size()==1)dl->AddCircleFilled(im(m.points[0]),m.width*.5f,ink);else{std::vector<ImVec2> points;for(auto&p:m.points)points.push_back(im(p));dl->AddPolyline(points.data(),int(points.size()),ink,0,m.width);}return;}
  if(m.kind==Kind::Arrow){Point a=m.points[0],b=m.points.back(),delta=b-a;float n=length(delta);if(n<1)return;Point d=delta*(1/n),normal{-d.y,d.x};float head=std::min(n*.45f,std::max(12.f*uiScale,m.width*4));dl->AddLine(im(a),im(b),ink,m.width);dl->AddTriangleFilled(im(b),im(b-d*head+normal*(head*.43f)),im(b-d*head-normal*(head*.43f)),ink);return;}
  Point c=m.points[0];float radius=m.radius;
@@ -418,11 +430,36 @@ void App::canvas(float w,float h){auto dl=ImGui::GetBackgroundDrawList();if(came
  if(inside&&!overUI&&eraseHeld){cancelGesture();if(!erasing){eraseBefore=document.snapshot();eraseLast=mouse;erasing=true;eraseChanged=false;}eraseChanged=document.eraseSweep(eraseLast,mouse,eraseRadius*uiScale)||eraseChanged;eraseLast=mouse;}
  if(inside&&!overUI&&!eraseHeld){
   Point point=(tool!=Kind::Stroke&&snappingReady())?grid.snap(mouse):mouse;
-  if(ImGui::IsMouseClicked(0)){current={};current.kind=tool;current.width=penWidth*uiScale;current.color=selectedColor();current.radius=(tool==Kind::Number?numberRadius:pinRadius)*uiScale;current.points={point};if(snapNumbers){numberBefore=document.snapshot();numbering=true;numberChanged=false;numberConnected=false;numberedCells.clear();numberCells(grid.cell(mouse));current.points.clear();}else if(tool==Kind::Pin||tool==Kind::Number){document.add(current);current.points.clear();}else{drawing=true;if(tool==Kind::Arrow)current.points.push_back(point);}}
+  const bool pen=tool==Kind::Stroke&&io.MouseSource==ImGuiMouseSource_Pen;
+  const float scale=pen&&pressureEnabled&&penPressure>0&&penPressure<=1
+      ?.3f+1.4f*std::sqrt(penPressure):1.f;
+  if(ImGui::IsMouseClicked(0)){
+   penStroke=pen;lastRawPen=point;point.inkScale=scale;
+   current={};current.kind=tool;current.width=penWidth*uiScale;current.color=selectedColor();current.radius=(tool==Kind::Number?numberRadius:pinRadius)*uiScale;current.points={point};if(snapNumbers){numberBefore=document.snapshot();numbering=true;numberChanged=false;numberConnected=false;numberedCells.clear();numberCells(grid.cell(mouse));current.points.clear();}else if(tool==Kind::Pin||tool==Kind::Number){document.add(current);current.points.clear();}else{drawing=true;if(tool==Kind::Arrow)current.points.push_back(point);}}
+  if(drawing&&io.MouseDown[0]&&penStroke&&pen){
+   // A stationary tip must not generate more samples as the filter converges.
+   if(distance(lastRawPen,point)>.7f*uiScale){
+    Point last=current.points.back();
+    float step=distance(lastRawPen,point)/uiScale;
+    lastRawPen=point;
+    if(smoothEnabled&&smoothing>0){
+     float speed=step/std::max(.001f,io.DeltaTime);
+     float weight=1-smoothing/(1+speed/720.f);
+     point=last+(point-last)*weight;
+    }
+    point.inkScale=scale;
+    current.points.push_back(point);
+   }
+  }else
   if(drawing&&io.MouseDown[0]){if(tool==Kind::Stroke){if(distance(current.points.back(),point)>.7f*uiScale)current.points.push_back(point);}else current.points.back()=point;}
   if(!drawing&&(tool==Kind::Pin||tool==Kind::Number)){Mark preview;preview.kind=tool;preview.color=selectedColor();preview.points={point};preview.radius=(tool==Kind::Number?numberRadius:pinRadius)*uiScale;preview.number=tool==Kind::Number?document.nextNumber:0;bool occupied=false;for(const auto&mark:document.marks)if(mark.kind==tool&&!mark.points.empty()&&distance(mark.points[0],point)<std::max(mark.radius,preview.radius)){occupied=true;break;}if(!occupied)drawMark(ImGui::GetForegroundDrawList(),preview,true);}
  }
- if(drawing&&ImGui::IsMouseReleased(0)){if(current.kind==Kind::Stroke||distance(current.points.front(),current.points.back())>3*uiScale)document.add(current);cancelGesture();}
+ if(drawing&&ImGui::IsMouseReleased(0)){
+  if(penStroke&&current.kind==Kind::Stroke&&smoothEnabled&&!current.points.empty()){
+   // Finish at the last in-contact position, not a hover or a cancelled pointer.
+   auto&end=current.points.back();end.x=lastRawPen.x;end.y=lastRawPen.y;
+  }
+  if(current.kind==Kind::Stroke||distance(current.points.front(),current.points.back())>3*uiScale)document.add(current);cancelGesture();}
  if(drawing)drawMark(dl,current,true);
  if(inside&&!overUI&&eraseHeld){auto fg=ImGui::GetForegroundDrawList();fg->AddCircle(im(mouse),eraseRadius*uiScale,IM_COL32(250,224,165,220),48,1.5f);fg->AddCircleFilled(im(mouse),2*uiScale,Gold);}
 }
@@ -440,6 +477,14 @@ void App::settingsPanel(){
   ImGui::TextDisabled("关卡监测：%s",levelWatch.known&&levelWatch.available&&!levelWatch.transitioning()?"已就绪":"等待可信数据");
   ImGui::TextWrapped("%s",preferencesStatus.c_str());
   ImGui::Separator();
+  if(ImGui::CollapsingHeader("数位笔压感与平滑")){
+   ImGui::Checkbox("压感笔宽",&pressureEnabled);
+   ImGui::SameLine();ImGui::Checkbox("轨迹平滑",&smoothEnabled);
+   ImGui::BeginDisabled(!smoothEnabled);
+   ImGui::SetNextItemWidth(200*s);ImGui::SliderFloat("平滑强度",&smoothing,0.f,.85f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+   ImGui::EndDisabled();
+   ImGui::TextDisabled("无压力时使用固定笔宽");
+  }
   if(ImGui::CollapsingHeader("画笔、标记与颜色")){
  ImGui::SetNextItemWidth(155*s);ImGui::SliderFloat("笔触",&penWidth,1,12,"%.1f");ImGui::SetNextItemWidth(155*s);ImGui::SliderFloat("橡皮",&eraseRadius,5,60,"%.0f");ImGui::SetNextItemWidth(155*s);ImGui::SliderFloat("星标大小",&pinRadius,16,48,"%.0f");ImGui::SetNextItemWidth(155*s);ImGui::SliderFloat("编号大小",&numberRadius,16,48,"%.0f");ImGui::SetNextItemWidth(155*s);ImGui::SliderFloat("标记透明度",&markOpacity,.2f,.95f,"%.2f");ImGui::SetNextItemWidth(155*s);ImGui::SliderFloat("染色透明度",&tintOpacity,.04f,.5f,"%.2f");
 
