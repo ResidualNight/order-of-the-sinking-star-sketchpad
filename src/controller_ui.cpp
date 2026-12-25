@@ -99,7 +99,10 @@ void App::padActions(float w,float h){
  if(direction&&(direction!=padDirection||now>=padRepeatAt)){
   Point d{float(bool(direction&Right))-float(bool(direction&Left)),float(bool(direction&Down))-float(bool(direction&Up))};
   if(d.x!=0&&d.y!=0)d.y=0;
-  if(length(d)>0)padCursor=step(padCursor,d,snappingReady()?&grid:nullptr,w,h);
+  if(length(d)>0){
+   auto view=mapEnabled?mapGrid(w,h,mapZ):grid;
+   padCursor=step(padCursor,d,snappingReady()&&view.usable()?&view:nullptr,w,h);
+  }
   padRepeatAt=now+(direction!=padDirection?.3:.11);
  }
  padDirection=direction;
@@ -113,7 +116,7 @@ void App::padCanvas(float w,float h){
  if(erasing&&!erase)finishGesture();
  bool snapNumbers=tool==Kind::Number&&snappingReady()&&!padEraseTool;
  if(numbering&&(!padRt||erase||!snapNumbers))finishGesture();
- if(numbering){if(inside){if(numberConnected&&padUiBlocksSegment(grid.at(numberLast.x,numberLast.y),p))numberConnected=false;numberCells(grid.cell(p));}else numberConnected=false;}
+ if(numbering){if(inside){if(numberConnected&&padUiBlocksSegment(document.target?grid.project(numberLast):grid.at(numberLast.x,numberLast.y),p))numberConnected=false;numberCells(grid.cell(p));}else numberConnected=false;}
  if(!erase||!inside)padEraseConnected=false;
  if(drawing&&tool==Kind::Stroke&&(!inside||padUiBlocksSegment(current.points.back(),p))){document.add(current);cancelGesture();}
  auto dl=ImGui::GetBackgroundDrawList();auto fg=ImGui::GetForegroundDrawList();

@@ -83,7 +83,15 @@ One player controls the game with an XInput controller while another annotates t
 - **E** (or your toggle binding) shows or hides the toolbar. You can still draw while it is hidden. Hover at the bottom center after auto-hide. Choose **更多** for the full panel.
 - **L** toggles the laser. Trails fade within two seconds of release and do not affect undo history. **B** selects the pen.
 - **Esc** dismisses panels or cancels a stroke first, then pauses drawing. Resume with your toggle binding. **F8** or **单人** returns to solo.
-- Existing bindings take precedence over F8 and L. Use the buttons if needed. Marks remain screen-fixed.
+- Existing bindings take precedence over F8 and L. Use the buttons if needed. Marks are screen-fixed by default.
+
+### Map anchors (optional)
+
+While drawing, press **F7** or use the screen/map button on the panel or co-op bar. Existing shortcuts take priority. Each session starts in screen mode. Switching affects only new marks. The laser always stays in screen space.
+
+- Strokes, stars, arrows and numbers follow the current scene camera plane when you pan or zoom. Line widths and icon sizes stay in screen units.
+- If paused, adopt a scene camera in the picker after checking its height and orientation, or switch back to screen mode. Manual origin, spacing or perspective edits require a fresh camera selection.
+- An invalid camera, a different level or focus loss hides map marks and protects them from the eraser. Uncleared marks reappear when the original level and a valid camera return. Auto-clear on level change still applies. No terrain detection or overworld map view support.
 
 ### Controller controls (solo)
 
@@ -133,7 +141,7 @@ The pen, arrows, and stars share three base colors—red, white, and blue—and 
 
 Key bindings & settings also provides **切换关卡自动清除标注** (Automatically clear marks when changing levels). It is off by default, and your choice is saved. When enabled, a reliably confirmed level transition clears marks and restarts numbering at 1; this is undoable. Loading, failed reads, an unchanged level identity with the same dimensions, toggling the sketchpad, and resizing do not trigger a clear.
 
-Existing marks remain fixed to the screen and stay visible after leaving drawing mode. Drawings are not saved after the game exits. The Chinese input method is disabled only for the game window; system keyboard layouts and other applications are unchanged.
+Screen marks stay visible after leaving drawing mode. Drawings are not saved after the game exits. The Chinese input method is disabled only for the game window; system keyboard layouts and other applications are unchanged.
 
 ## Grid detection and supported scope
 

@@ -204,6 +204,12 @@ void GameGridReader::captureCameras(bool early){
 void GameGridReader::captureBeforeOverlay(float w,float h){
  if(w==width&&h==height&&levelValidated)captureCameras(true);
 }
+// Use only a previously validated scene layout. Never scan or retain a picker frame here.
+bool GameGridReader::sampleScene(const LevelIdentity& expected,SceneCameraPose& pose){
+ if(!expected.valid()||expected!=pickerLevel||!manager||!sceneReader.available())return false;
+ LevelIdentity current;
+ return sceneReader.sample(read,manager,pose)&&readCurrentLevel(current)&&current==expected;
+}
 bool GameGridReader::localizationContext(){
  uintptr_t active=0;LevelIdentity current;
  if(!get(image+managerRva,active)||active!=manager||!readCurrentLevel(current)||current!=pickerLevel)return fail(ErrorId::LevelChanged);

@@ -17,7 +17,70 @@ void key(App& app,ImGuiKey k,ImGuiKeyChord mods=0){
  io.AddKeyEvent(k,false);io.AddKeyEvent(ImGuiMod_Ctrl,false);io.AddKeyEvent(ImGuiMod_Alt,false);io.AddKeyEvent(ImGuiMod_Shift,false);frame(app);frame(app);
 }
 void click(App& app,Point p,int button=0){auto&io=ImGui::GetIO();io.AddMousePosEvent(p.x,p.y);frame(app);io.AddMouseButtonEvent(button,true);frame(app);io.AddMouseButtonEvent(button,false);frame(app);}
+void checkMapAnchors(){
+ for(bool trickle:{false,true}){
+  ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
+  App app;frame(app);app.setEditing(true);frame(app);
+  app.levelWatch.current={7,8,7,{},"fixture"};app.levelWatch.available=app.levelWatch.known=true;
+  CameraOption source;source.scenePose=true;source.token=73;source.suggestedZ=1;
+  auto& pose=source.pose;pose.position={5,-1,20};
+  pose.orientation={0,float(std::sin(.6)),0,float(std::cos(.6))};pose.projection={.61f,.2f,200};
+  app.acceptCameraRecoveryOptions({source},1920,1080);frame(app);
+  assert(!app.mapEnabled&&!app.wantsMapPose());
+  app.gridEnabled=false;app.tool=Kind::Pin;click(app,{950,530});
+  auto& d=app.document;auto& marks=d.marks;
+  assert(marks.size()==1&&!marks[0].plane);
+  auto original=app.grid;
+  key(app,ImGuiKey_F7);assert(app.mapEnabled&&app.wantsMapPose()&&!d.target);
+  click(app,{1110,590});assert(marks.size()==1);
+  auto live=[&](){app.mapPose=pose;frame(app);};
+  auto drag=[&](Point from,Point to){
+   io.AddMousePosEvent(from.x,from.y);live();io.AddMouseButtonEvent(0,true);live();
+   io.AddMousePosEvent(to.x,to.y);live();io.AddMouseButtonEvent(0,false);live();
+  };
+  drag({1110,590},{1110,590});assert(marks.size()==2&&marks[1].plane);
+  Point world=marks[1].world.front();assert(distance(original.project(world),{1110,590})<.01f);
+  pose.position[0]+=3.4f;pose.projection[0]*=.84f;live();
+  assert(distance(original.anchor,d.target->grid.anchor)>1);
+  assert(distance(marks[0].points.front(),{950,530})<.01f&&distance(app.grid.origin,original.origin)<.01f);
+  auto projected=pose.grid(1920,1080,1).project(world);
+  assert(distance(marks[1].points.front(),projected)<.01f&&distance(projected,{1110,590})>10);
+  app.tool=Kind::Arrow;drag({870,450},{1100,460});assert(marks.size()==3&&marks.back().world.size()==2);
+  app.tool=Kind::Stroke;drag({700,800},{1100,800});assert(marks.size()==4&&marks.back().plane);
+  auto before=d.snapshot();assert(d.eraseCircle({900,800},20)&&marks.size()==5);d.record(before);
+  assert(marks[3].world.size()==2&&marks[4].world.size()==2);
+  pose.position[0]-=2;live();assert(distance(marks[3].points.back(),marks[4].points.front())>20);
+  assert(d.undo());live();assert(marks.size()==4&&marks[3].plane&&!marks[3].hidden);
+  assert(d.redo());live();assert(marks.size()==5&&!marks[4].hidden);
+  frame(app);assert(!d.target&&marks[1].hidden&&!marks[0].hidden);
+  auto old=marks[3].points.front();assert(!d.eraseCircle(old,2)&&!d.eraseWholeSweep(old,old,2));
+  live();assert(!marks[1].hidden);
+  app.levelWatch.current.name="other";live();assert(marks[1].hidden);
+  app.levelWatch.current.name="fixture";live();assert(!marks[1].hidden);
+  app.gridEnabled=true;app.tool=Kind::Number;
+  auto g=d.target->grid;drag(g.at(-1,0),g.at(1,0));
+  assert(marks.size()==8&&marks.back().number==3&&marks.back().plane);
+  assert(d.undo()&&marks.size()==5&&d.nextNumber==1);
+  key(app,ImGuiKey_F7);assert(!app.mapEnabled&&app.wantsMapPose());
+  live();assert(!marks[1].hidden&&!d.target);
+  app.setEditing(false);pose.position[0]+=.5f;live();
+  assert(distance(marks[1].points.front(),pose.grid(1920,1080,1).project(world))<.01f);
+  app.setEditing(true);app.startCameraPicker();app.acceptCameraOptions({source},1920,1080);
+  app.pickerHeightOverride=true;app.pickerZ=2;app.pickerFlip=1;
+  assert(app.adoptCameraPreview());app.toggleMap();live();
+  assert(d.target&&d.target->z==2&&marks[1].plane->z==1);
+  assert(distance(marks[1].points.front(),cameraOptionGrid(source,1920,1080,1,1).project(world))<.01f);
+  app.mapPose=pose;frame(app,1280,720);assert(marks[1].hidden&&!d.target);
+  app.acceptCameraRecoveryOptions({source},1280,720);app.mapPose=pose;frame(app,1280,720);
+  assert(!marks[1].hidden&&distance(marks[1].points.front(),pose.grid(1280,720,1).project(world))<.01f);
+  assert(app.bindings.assign(Action::Tint,{ImGuiKey_F7}));
+  key(app,ImGuiKey_F7);assert(app.mapEnabled);
+  ImGui::DestroyContext();
+ }
+ std::cout<<"PASS: map anchors, viewport, camera motion, clipping, level isolation, input modes and history\n";
+}
 void toggleWhileHoldingMovement(){
+ checkMapAnchors();
  for(bool trickle:{false,true}){
   ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
   App app;frame(app);
