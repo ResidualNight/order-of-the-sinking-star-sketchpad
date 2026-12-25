@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "pen_input.hpp"
+#include "preferences.hpp"
 #include "camera_fixture.hpp"
 #include "input_isolation.hpp"
 #include "imgui_internal.h"
@@ -441,7 +442,58 @@ void scenePosePreviewInteraction(){
  assert(!app.cameraPickerOpen&&!app.gridPinned&&app.gridRefresh.requested&&!app.gridPreferScene);
  app.requestGrid();assert(app.gridPreferScene); // The fallback override lasts for this request only.
 }
+static void checkPenOptions(){
+ for(bool trickle:{true,false}){
+  ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;
+  io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
+  App app;frame(app);app.setEditing(true);app.gridRefresh.cancel();frame(app);frame(app);
+  assert(!app.pressureEnabled&&!app.smoothEnabled);
+  app.pressureEnabled=app.smoothEnabled=true;app.smoothing=.7f;
+  App restored;
+  assert(decodePreferences(encodePreferences(app),restored));
+  assert(restored.pressureEnabled&&restored.smoothEnabled&&restored.smoothing==.7f);
+  assert(!decodePreferences("format=1\npen.smoothing=nan\n",restored));
+  assert(!decodePreferences("format=1\npen.smoothing=1\n",restored)&&restored.pressureEnabled);
+  assert(decodePreferences("format=1\n",restored)&&!restored.smoothEnabled&&!restored.pressureEnabled);
+  PenInput pen;ULONGLONG now=1;
+  auto sample=[&](UINT msg,int x,UINT pressure){
+   assert(pen.feed(io,msg,10,{x,520},msg==WM_POINTERUP?0:POINTER_FLAG_INCONTACT,0,++now,pressure));
+   app.penPressure=pen.pressure;frame(app);frame(app);
+  };
+  sample(WM_POINTERDOWN,700,16);
+  sample(WM_POINTERUPDATE,710,256);
+  for(int i=0;i<10;++i)frame(app);
+  assert(app.current.points.size()==2);
+  sample(WM_POINTERUPDATE,790,1024);
+  auto&pts=app.current.points;
+  assert(pts.size()==3&&pts.front().inkScale<pts[1].inkScale&&pts[1].inkScale<pts.back().inkScale);
+  assert(pts[1].x>700&&pts[1].x<710&&pts.back().x>775&&pts.back().x<790);
+  sample(WM_POINTERUP,790,0);
+  assert(pen.pressure==0&&app.document.marks.size()==1);
+  auto&d=app.document;
+  assert(d.marks.front().points.back().x==790);
+  auto before=d.snapshot();
+  assert(d.eraseCircle({750,520},5)&&d.marks.size()==2);
+  float a=d.marks[0].points.back().inkScale,b=d.marks[1].points.front().inkScale;
+  assert(a>1&&a<b&&b<1.7f);
+  d.record(before);
+  assert(d.undo()&&d.marks[0].points.back().inkScale>1.6f);
+  assert(d.redo()&&d.marks[1].points.front().inkScale==b);
+  sample(WM_POINTERDOWN,810,0);sample(WM_POINTERUPDATE,820,1025);sample(WM_POINTERUP,820,0);
+  for(auto p:d.marks.back().points)assert(p.inkScale==1);
+  app.pressureEnabled=app.smoothEnabled=false;
+  sample(WM_POINTERDOWN,840,5);sample(WM_POINTERUPDATE,850,1024);
+  assert(app.current.points.back().x==850&&app.current.points.front().inkScale==1);
+  sample(WM_POINTERUP,850,0);
+  app.pressureEnabled=app.smoothEnabled=true;
+  io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);app.penPressure=1;
+  click(app,{970,620});frame(app);assert(d.marks.back().points.front().inkScale==1);
+  ImGui::DestroyContext();
+ }
+ std::cout<<"PASS: native pen pressure, smoothing, idle samples, endpoints, clipping, history, preferences and mouse fallback\n";
+}
 static void checkNativePen(){
+ checkPenOptions();
  for(bool trickle:{true,false}){
   ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;
   io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
