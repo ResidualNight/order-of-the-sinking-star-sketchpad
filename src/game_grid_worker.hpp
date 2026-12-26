@@ -29,6 +29,7 @@ public:
  GameGridState pollPicking(){return result(true,nullptr);}
  const std::vector<CameraOption>& pickerOptions()const{return options;}
  bool readCurrentLevel(LevelIdentity& identity){return levelReader.readCurrentLevel(identity);}
+ bool sampleScene(const LevelIdentity& expected,SceneCameraPose& pose){return levelReader.sampleScene(expected,pose);}
  ErrorId buildWarning()const{return levelReader.buildWarning();}
  uint64_t requestId()const{return serial;}
  const std::vector<std::string>& failureDetails()const{return details;}

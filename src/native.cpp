@@ -10,6 +10,7 @@
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "ui.hpp"
+#include "terrain_loader.hpp"
 #include "ui_glyphs.hpp"
 #include "game_grid_worker.hpp"
 #include "preferences.hpp"
@@ -342,6 +343,17 @@ public:
    app.reportContext.outputWidth=uint32_t(desc.Width);app.reportContext.outputHeight=desc.Height;
    RECT client{};if(GetClientRect(gameWindow,&client)){app.reportContext.windowWidth=uint32_t(std::max(0L,client.right-client.left));app.reportContext.windowHeight=uint32_t(std::max(0L,client.bottom-client.top));}else app.reportContext.windowWidth=app.reportContext.windowHeight=0;
    app.reportContext.gridRequest=gameGrid.requestId();
+   sketch::SceneCameraPose pose{};
+   if(app.wantsMapPose()&&GetForegroundWindow()==gameWindow&&gameGrid.sampleScene(app.levelWatch.current,pose))
+    app.mapPose=pose;
+   if(app.mapPose&&app.mapEnabled&&app.gridEnabled&&app.terrainEnabled){
+    static sketch::TerrainLoader loader;
+    if(app.terrainLevel!=app.levelWatch.current){
+     app.terrainLevel=app.levelWatch.current;
+     app.terrain.reset();app.lockHeight.reset();
+    }
+    if(!app.terrain)app.terrain=loader.poll(gameDirectory(),app.terrainLevel);
+   }
    app.editing=editing.load();app.frame(io.DisplaySize.x,io.DisplaySize.y);
    if(app.reportRequested){app.reportRequested=false;feedback.start(gameDirectory(),reinterpret_cast<uintptr_t>(gameWindow));app.reportBusy=feedback.busy();}
    if(app.reportCopyRequested){

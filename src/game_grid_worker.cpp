@@ -113,6 +113,9 @@ GameGridState GameGridWorker::result(bool picking,Grid* grid){
  if(!reader.localizationContext()){
   error=reader.error;diagnostic=reader.diagnostic;details=reader.failureDetails();return GameGridState::Unavailable;
  }
+ // Copy discovery evidence only after completion and level validation.
+ // Per-frame sampling never touches the background reader.
+ if(reader.sceneReader.available())levelReader.sceneReader=reader.sceneReader;
  if(reader.settleCamera&&GetTickCount64()-reader.started-reader.stability.last>GameGridReader::CaptureLifetimeMs){
   fail(ErrorId::CameraUnsettled);details.push_back("level_camera_settle_delivery_expired=1");return GameGridState::Unavailable;
  }

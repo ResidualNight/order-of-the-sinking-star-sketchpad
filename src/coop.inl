@@ -68,8 +68,8 @@ void App::coopBar(float w,float h){
  io.MouseDrawCursor=true;
  if(coopPanel){panel();return;}
  panelMin=panelMax={-1,-1};
- const bool narrow=w<807*s;
- const float width=std::min(w-8*s,(narrow?450.f:783.f)*s);
+ const bool narrow=w<866*s;
+ const float width=std::min(w-8*s,(narrow?450.f:842.f)*s);
  const float height=(narrow?88.f:49.f)*s;
  bool hovering=std::abs(p.x-w*.5f)<width*.5f&&p.y>=h-height-15*s&&p.y<h;
  if(!coopHidden&&hovering&&!drawing&&!numbering&&!erasing&&!io.MouseDown[0])toolbarUntil=now+2.6;
@@ -105,6 +105,7 @@ void App::coopBar(float w,float h){
  };
  pick("画笔",Kind::Stroke);pick("激光笔",Kind::Stroke,true);
  pick("箭头",Kind::Arrow);pick("星标",Kind::Pin);pick("编号",Kind::Number);
+ if(button(mapEnabled?"地图":"屏幕",mapEnabled,54))toggleMap();
  // The first colour starts the second row by omitting SameLine in narrow windows.
  for(int i=0;i<5;++i){
   if(!narrow||i)ImGui::SameLine();

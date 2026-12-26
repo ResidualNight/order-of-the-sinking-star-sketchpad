@@ -99,7 +99,11 @@ void App::padActions(float w,float h){
  if(direction&&(direction!=padDirection||now>=padRepeatAt)){
   Point d{float(bool(direction&Right))-float(bool(direction&Left)),float(bool(direction&Down))-float(bool(direction&Up))};
   if(d.x!=0&&d.y!=0)d.y=0;
-  if(length(d)>0)padCursor=step(padCursor,d,snappingReady()?&grid:nullptr,w,h);
+  if(length(d)>0){
+   float z=terrainActive&&document.target?document.target->z:mapZ;
+   auto view=mapEnabled?mapGrid(w,h,z):grid;
+   padCursor=step(padCursor,d,snappingReady()&&view.usable()?&view:nullptr,w,h);
+  }
   padRepeatAt=now+(direction!=padDirection?.3:.11);
  }
  padDirection=direction;
@@ -113,12 +117,12 @@ void App::padCanvas(float w,float h){
  if(erasing&&!erase)finishGesture();
  bool snapNumbers=tool==Kind::Number&&snappingReady()&&!padEraseTool;
  if(numbering&&(!padRt||erase||!snapNumbers))finishGesture();
- if(numbering){if(inside){if(numberConnected&&padUiBlocksSegment(grid.at(numberLast.x,numberLast.y),p))numberConnected=false;numberCells(grid.cell(p));}else numberConnected=false;}
+ if(numbering){if(inside){if(numberConnected&&padUiBlocksSegment(document.target?grid.project(numberLast):grid.at(numberLast.x,numberLast.y),p))numberConnected=false;numberCells(grid.cell(p));}else numberConnected=false;}
  if(!erase||!inside)padEraseConnected=false;
  if(drawing&&tool==Kind::Stroke&&(!inside||padUiBlocksSegment(current.points.back(),p))){document.add(current);cancelGesture();}
  auto dl=ImGui::GetBackgroundDrawList();auto fg=ImGui::GetForegroundDrawList();
  if(inside&&erase){cancelGesture();if(!erasing){eraseBefore=document.snapshot();erasing=true;eraseChanged=false;padEraseConnected=false;}Point from=padEraseConnected&&!padUiBlocksSegment(eraseLast,p)?eraseLast:p;eraseChanged=document.eraseWholeSweep(from,p,eraseRadius*uiScale)||eraseChanged;eraseLast=p;padEraseConnected=true;}
- if(inside&&!erase&&!padEraseTool){
+ if(inside&&!erase&&!padEraseTool&&(!terrainGap||tool==Kind::Stroke)){
   Point target=(tool!=Kind::Stroke&&snappingReady())?grid.snap(p):p;
   if(press){
    if(tool==Kind::Arrow&&drawing){current.points.back()=target;if(distance(current.points.front(),target)>3*uiScale)document.add(current);cancelGesture();}
@@ -189,6 +193,9 @@ void App::padPanel(float w,float h){
   ImGui::SliderFloat("染色透明度",&tintOpacity,.04f,.5f,"%.2f",ImGuiSliderFlags_NoInput);
   if(ImGui::Button("重新识别网格")){requestImmediateGrid();}
   if(ImGui::Button("临时选择相机")){padQuick=false;resetPadGesture();startCameraPicker();}
+  bool follow=mapEnabled;
+  if(ImGui::Checkbox("地图标记",&follow))toggleMap();
+  if(mapEnabled)terrainPanel();
   gridTuningPanel();
  }else{
   ImGui::Combo("界面模式（下次打开）",&padUiMode,"自动（按打开方式）\0固定键鼠\0固定手柄\0");

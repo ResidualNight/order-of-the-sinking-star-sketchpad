@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include "terrain.hpp"
 #include "grid.hpp"
 #include "grid_refresh.hpp"
 #include "errors.hpp"
@@ -13,6 +14,7 @@
 #include <string>
 #include <set>
 #include <deque>
+#include <optional>
 #include <memory>
 namespace sketch {
 class App {
@@ -23,6 +25,21 @@ public:
  double toolbarUntil=0;
  struct Trail {std::vector<Point> points; double release=-1;};
  std::deque<Trail> trails;
+ // Session-only. A sample is consumed by exactly one frame.
+ bool mapEnabled=false,mapScene=false;
+ float mapZ=0;int mapFlip=0,mapAspect=0,mapFit=0;
+ std::optional<SceneCameraPose> mapPose;
+ bool terrainEnabled=false,terrainActive=false,terrainGap=false;
+ PlaneRef terrainBase;
+ std::shared_ptr<const Terrain> terrain;
+ LevelIdentity terrainLevel;
+ std::optional<int> lockHeight;
+ int numberHeight=0;
+ void terrainPanel();
+ bool wantsMapPose()const;
+ Grid mapGrid(float w,float h,float z)const;
+ void toggleMap();
+ void mapCanvas(float w,float h);
  void setCoop(bool enabled);
  void coopBar(float w,float h);
  void laserOverlay(ImDrawList* dl);
@@ -75,7 +92,7 @@ public:
  bool pickerRefreshRequested=false,pickerCollecting=false,pickerHeightOverride=false;
  float pickerWidth=0,pickerHeight=0,pickerZ=1;
  Mark current;bool drawing=false,erasing=false,eraseChanged=false;Snapshot eraseBefore;Point eraseLast;
- bool numbering=false,numberConnected=false,numberChanged=false;Snapshot numberBefore;Point numberLast;std::set<std::pair<int,int>> numberedCells;
+ bool numbering=false,numberConnected=false,numberChanged=false;Snapshot numberBefore;Point numberLast;std::set<Terrain::Key> numberedCells;
  float oldWidth=0,oldHeight=0,uiScale=1;
  Point panelMin{},panelMax{};
  void frame(float width,float height);
