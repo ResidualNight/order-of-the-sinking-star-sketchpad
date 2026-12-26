@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include "terrain.hpp"
 #include "grid.hpp"
 #include "grid_refresh.hpp"
 #include "errors.hpp"
@@ -28,6 +29,13 @@ public:
  bool mapEnabled=false,mapScene=false;
  float mapZ=0;int mapFlip=0,mapAspect=0,mapFit=0;
  std::optional<SceneCameraPose> mapPose;
+ bool terrainEnabled=false,terrainActive=false,terrainGap=false;
+ PlaneRef terrainBase;
+ std::shared_ptr<const Terrain> terrain;
+ LevelIdentity terrainLevel;
+ std::optional<int> lockHeight;
+ int numberHeight=0;
+ void terrainPanel();
  bool wantsMapPose()const;
  Grid mapGrid(float w,float h,float z)const;
  void toggleMap();
@@ -84,7 +92,7 @@ public:
  bool pickerRefreshRequested=false,pickerCollecting=false,pickerHeightOverride=false;
  float pickerWidth=0,pickerHeight=0,pickerZ=1;
  Mark current;bool drawing=false,erasing=false,eraseChanged=false;Snapshot eraseBefore;Point eraseLast;
- bool numbering=false,numberConnected=false,numberChanged=false;Snapshot numberBefore;Point numberLast;std::set<std::pair<int,int>> numberedCells;
+ bool numbering=false,numberConnected=false,numberChanged=false;Snapshot numberBefore;Point numberLast;std::set<Terrain::Key> numberedCells;
  float oldWidth=0,oldHeight=0,uiScale=1;
  Point panelMin{},panelMax{};
  void frame(float width,float height);

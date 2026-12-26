@@ -91,7 +91,15 @@ While drawing, press **F7** or use the screen/map button on the panel or co-op b
 
 - Strokes, stars, arrows and numbers follow the current scene camera plane when you pan or zoom. Line widths and icon sizes stay in screen units.
 - If paused, adopt a scene camera in the picker after checking its height and orientation, or switch back to screen mode. Manual origin, spacing or perspective edits require a fresh camera selection.
-- An invalid camera, a different level or focus loss hides map marks and protects them from the eraser. Uncleared marks reappear when the original level and a valid camera return. Auto-clear on level change still applies. No terrain detection or overworld map view support.
+- An invalid camera, a different level or focus loss hides map marks and protects them from the eraser. Uncleared marks reappear when the original level and a valid camera return. Auto-clear on level change still applies. The overworld map view is unsupported.
+
+#### Multi-level terrain snapping
+
+1. Switch to map anchors and enable **多层地形吸附** on the mouse panel, in co-op **更多**, or on the controller grid page. It starts off each session. **G** still toggles the grid and snapping.
+2. Cyan outlines show nearby floors. The gold outline and Z label identify the target. The closest cell centre in grid units wins, with ties going to the higher floor. Choose a fixed height under **高度** to resolve overlaps.
+3. Stars and numbers snap to floors. Swept numbering skips holes. Arrow endpoints may sit on different levels. Freehand strokes stay on the plane where they started. Changing levels releases the height lock.
+
+When enabled, the overlay reads the local package index and the current level's static geometry. Missing data falls back to the regular camera plane. Moving platforms, loose blocks and dynamic mechanisms may be absent. Disable terrain snapping to use a single plane again.
 
 ### Controller controls (solo)
 

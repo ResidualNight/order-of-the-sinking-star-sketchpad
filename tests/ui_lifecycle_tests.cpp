@@ -79,8 +79,52 @@ void checkMapAnchors(){
  }
  std::cout<<"PASS: map anchors, viewport, camera motion, clipping, level isolation, input modes and history\n";
 }
+void checkTerrainInk(){
+ for(bool trickle:{false,true}){
+  ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
+  App app;frame(app);app.setEditing(true);frame(app);
+  app.levelWatch.current={7,8,7,{},"fixture"};app.levelWatch.available=app.levelWatch.known=true;
+  CameraOption source;source.scenePose=true;source.suggestedZ=1;
+  auto& pose=source.pose;pose.position={5,-1,20};
+  pose.orientation={0,float(std::sin(.6)),0,float(std::cos(.6))};pose.projection={.61f,.2f,200};
+  app.acceptCameraRecoveryOptions({source},1920,1080);frame(app);
+  assert(!app.terrainEnabled);
+  app.toggleMap();app.terrainEnabled=true;
+  auto live=[&](){app.mapPose=pose;frame(app);};
+  auto drag=[&](Point from,Point to){
+   io.AddMousePosEvent(from.x,from.y);live();io.AddMouseButtonEvent(0,true);live();
+   io.AddMousePosEvent(to.x,to.y);live();io.AddMouseButtonEvent(0,false);live();
+  };
+  auto& d=app.document;auto& marks=d.marks;
+  auto floors=std::make_shared<Terrain>();app.terrain=floors;app.terrainLevel=app.levelWatch.current;
+  live();assert(!app.terrainActive&&d.target&&d.target->z==1);
+  auto lo=pose.grid(1920,1080,1),hi=pose.grid(1920,1080,3);
+  auto a=lo.at(-1,0),b=hi.at(1,0);
+  floors->insert(int(lo.anchor.x)-1,int(lo.anchor.y),1);
+  floors->insert(int(hi.anchor.x)+1,int(hi.anchor.y),3);
+  app.tool=Kind::Pin;drag(b,b);
+  assert(marks.size()==1&&marks[0].plane->z==3);
+  app.lockHeight=1;drag(b,b);assert(marks.size()==1&&app.terrainGap);app.lockHeight.reset();
+  app.tool=Kind::Number;drag(a,b);
+  assert(marks.size()==3&&marks[1].plane->z==1&&marks[2].plane->z==3);
+  assert(marks[1].number==1&&marks[2].number==2&&d.undo()&&marks.size()==1);
+  app.tool=Kind::Arrow;drag(a,b);
+  assert(marks.size()==2&&marks[1].plane->z==1&&marks[1].tipPlane&&marks[1].tipPlane->z==3);
+  app.tool=Kind::Stroke;drag(a,b);
+  assert(marks.size()==3&&marks[2].plane->z==1);
+  pose.position[0]+=1.2f;pose.projection[0]*=.86f;live();
+  auto start=pose.grid(1920,1080,1).project(lo.world(a));
+  auto tip=pose.grid(1920,1080,3).project(hi.world(b));
+  assert(distance(marks[1].points.front(),start)<.02f&&distance(marks[1].points.back(),tip)<.02f);
+  assert(d.undo()&&d.undo()&&d.redo());live();assert(distance(marks[1].points.back(),tip)<.02f);
+  app.levelWatch.current.name="other";live();assert(!app.terrainActive&&marks[1].hidden);
+  app.toggleMap();live();assert(!app.terrainActive&&!d.target);
+  ImGui::DestroyContext();
+ }
+ std::cout<<"PASS: multi-layer pin, swept numbers, cross-layer arrow, freehand, camera motion, undo and level change\n";
+}
 void toggleWhileHoldingMovement(){
- checkMapAnchors();
+ checkMapAnchors();checkTerrainInk();
  for(bool trickle:{false,true}){
   ImGui::CreateContext();auto&io=ImGui::GetIO();io.IniFilename=nullptr;io.ConfigInputTrickleEventQueue=trickle;io.Fonts->Build();
   App app;frame(app);

@@ -62,12 +62,23 @@ using PlaneRef=std::shared_ptr<const MapPlane>;
 struct Mark{
  Kind kind=Kind::Stroke;std::vector<Point> points;uint32_t color=0x00b9daef;float width=3;int number=0;float radius=25;
  // Screen points are a render/hit-test cache. World points survive undo and camera changes.
- PlaneRef plane;
+ PlaneRef plane,tipPlane;
  std::vector<Point> world;
  bool hidden=false;
  bool capture(const PlaneRef& target){
   if(!target)return !plane;
-  if(plane&&(plane->level!=target->level||plane->z!=target->z))return false;
+  if(plane&&plane->level!=target->level)return false;
+  // The first endpoint stays on its original floor. A drag (or second
+  // controller press) can finish the arrow on a different floor.
+  if(kind==Kind::Arrow&&plane&&world.size()==2&&points.size()==2){
+   const auto& old=tipPlane?tipPlane:plane;
+   if(distance(old->grid.project(world.back()),points.back())<.0001f)return true;
+   auto tip=target->grid.world(points.back());
+   if(!(std::abs(tip.x)<=1e6f&&std::abs(tip.y)<=1e6f&&
+        distance(target->grid.project(tip),points.back())<.5f))return false;
+   world.back()=tip;tipPlane=plane->z==target->z?nullptr:target;return true;
+  }
+  if(plane&&plane->z!=target->z)return false;
   // Only the tail can be edited (arrow tip or final pen sample).
   size_t start=world.size();
   if(start&&start==points.size()&&distance(target->grid.project(world.back()),points.back())>0)--start;
@@ -80,15 +91,17 @@ struct Mark{
   }
   plane=target;return true;
  }
- bool project(const PlaneRef& view){
+ bool project(const PlaneRef& view,const PlaneRef& tip={}){
   hidden=true;
   if(!view||!plane||plane->level!=view->level||plane->z!=view->z||points.size()!=world.size())return false;
   for(size_t i=0;i<world.size();++i){
-   auto p=view->grid.project(world[i]);
+   bool end=tipPlane&&i==1;
+   if(end&&(!tip||tip->level!=view->level||tip->z!=tipPlane->z))return false;
+   auto p=(end?tip:view)->grid.project(world[i]);
    if(!std::isfinite(p.x)||!std::isfinite(p.y)||std::abs(p.x)>1e6f||std::abs(p.y)>1e6f)return false;
    points[i].x=p.x;points[i].y=p.y;
   }
-  plane=view;hidden=false;return true;
+  plane=view;if(tipPlane)tipPlane=tip;hidden=false;return true;
  }
 };
 struct Snapshot{std::vector<Mark> marks;int nextNumber=1;};

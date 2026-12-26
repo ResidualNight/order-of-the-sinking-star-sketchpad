@@ -76,6 +76,7 @@ void App::rejectGameGrid(ErrorId error){
 bool App::observeLevel(const LevelIdentity* identity,uint64_t now){
  bool changed=levelWatch.observe(identity,now);
  if(changed){
+  lockHeight.reset();terrain.reset();
   trails.clear();finishGesture();cancelGesture();if(autoClearOnLevel)document.clear();
   levelPaused=false;gridLevelSettling=true;requestGrid();
   status=autoClearOnLevel?"已切换关卡，标注已清除，编号从 1 开始；可撤销":"已切换关卡，按设置保留标注，正在重新定位网格";
@@ -234,6 +235,10 @@ void App::errorReportPanel(float w,float h){
 void App::finishGesture(){if(erasing&&eraseChanged)document.record(eraseBefore);erasing=false;eraseChanged=false;padEraseConnected=false;if(numbering&&numberChanged)document.record(numberBefore);numbering=false;numberChanged=false;numberConnected=false;numberedCells.clear();}
 void App::restartNumbers(){if(padPointer)resetPadGesture();else{finishGesture();cancelGesture();}document.restartNumbers();status="后续编号从 1 开始，已保留现有编号";inputSuppressed=true;}
 void App::numberCells(Point cell){
+ if(terrainActive&&terrainGap){numberConnected=false;return;}
+ int z=terrainActive?int(document.target->z):0;
+ if(numberHeight!=z)numberConnected=false;
+ numberHeight=z;
  Point offset=document.target?grid.anchor:Point{};
  cell=cell+offset;
  if(!std::isfinite(cell.x)||!std::isfinite(cell.y)||std::abs(cell.x)>1e6f||std::abs(cell.y)>1e6f){numberConnected=false;return;}
@@ -243,7 +248,8 @@ void App::numberCells(Point cell){
  // An ill-conditioned inverse must not generate an unbounded batch of marks.
  if(steps>4096){numberConnected=false;return;}
  auto append=[&](){
-  Point position=grid.at(float(x)-offset.x,float(y)-offset.y);if(!std::isfinite(position.x)||!std::isfinite(position.y)||!numberedCells.insert({x,y}).second)return;
+  if(terrainActive&&!terrain->has(x,y,z))return;
+  Point position=grid.at(float(x)-offset.x,float(y)-offset.y);if(!std::isfinite(position.x)||!std::isfinite(position.y)||!numberedCells.insert({x,y,z}).second)return;
   Mark mark;mark.kind=Kind::Number;mark.points={position};mark.radius=numberRadius*uiScale;mark.color=selectedColor();document.appendToGesture(std::move(mark));numberChanged=true;
  };
  append();float dx=cell.x-from.x,dy=cell.y-from.y;int sx=dx>0?1:-1,sy=dy>0?1:-1;
@@ -281,7 +287,7 @@ void App::drawMark(ImDrawList*dl,const Mark&m,bool preview){if(m.points.empty())
  dl->AddPolyline(inner,16,faded(IM_COL32(255,232,158,255),alpha*.65f),ImDrawFlags_Closed,.8f*uiScale);
 }
 void App::drawGrid(ImDrawList* dl,float w,float h,const Grid* preview){
- const Grid& grid=preview?*preview:this->grid;int x0,x1,y0,y1;if(!grid.visibleCells(w,h,x0,x1,y0,y1))return;
+ const Grid& grid=preview?*preview:terrainBase?terrainBase->grid:this->grid;int x0,x1,y0,y1;if(!grid.visibleCells(w,h,x0,x1,y0,y1))return;
  auto finite=[](Point p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::abs(p.x)<1e7f&&std::abs(p.y)<1e7f;};
  dl->PushClipRect({0,0},{w,h},true);
  if(!preview&&tint&&gridConfirmed&&!levelPaused)for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){
@@ -290,7 +296,7 @@ void App::drawGrid(ImDrawList* dl,float w,float h,const Grid* preview){
   if(!std::all_of(p,p+4,finite))continue;ImVec2 q[]={im(p[0]),im(p[1]),im(p[2]),im(p[3])};
   dl->AddConvexPolyFilled(q,4,faded(monochromeTint?(((x+y)&1)?IM_COL32(15,15,15,255):IM_COL32(245,245,245,255)):(((x+y)&1)?IM_COL32(29,48,79,255):IM_COL32(241,206,125,255)),tintOpacity));
  }
- if(editing&&gridEnabled){
+ if(editing&&gridEnabled&&(!terrainActive||preview)){
   ImU32 color=IM_COL32(234,213,143,90);auto line=[&](Point a,Point b){if(finite(a)&&finite(b))dl->AddLine(im(a),im(b),color,1);};
   for(int x=x0;x<=x1;++x)line(grid.at(x-.5f,float(y0)-.5f),grid.at(x-.5f,float(y1)+.5f));
   for(int y=y0;y<=y1;++y)line(grid.at(float(x0)-.5f,y-.5f),grid.at(float(x1)+.5f,y-.5f));
@@ -317,6 +323,7 @@ void App::panel(){float s=uiScale;ImGui::SetNextWindowPos({18*s,22*s},ImGuiCond_
   if(row("laser",freeKey(ImGuiKey_L)?"L":"-","激光笔",coopLaser)){cancelGesture();tool=Kind::Stroke;coopLaser=true;}
  }else if(ImGui::Button(freeKey(ImGuiKey_F8)?"双人协作    F8":"双人协作",{0,29*s}))setCoop(true);
  if(row("map",freeKey(ImGuiKey_F7)?"F7":"-",mapEnabled?"地图标记":"屏幕标记",mapEnabled))toggleMap();
+ if(mapEnabled)terrainPanel();
  if(row("pen",bindings.label(Action::Pen).c_str(),"自由画笔",tool==Kind::Stroke&&!coopLaser)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Stroke;}
  if(row("arrow",bindings.label(Action::Arrow).c_str(),"箭头",tool==Kind::Arrow)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Arrow;}
  if(row("pin",bindings.label(Action::Pin).c_str(),"星标",tool==Kind::Pin)){coopLaser=false;cancelGesture();padEraseTool=false;tool=Kind::Pin;}
@@ -403,6 +410,47 @@ void App::cameraPickerPanel(float w,float h){
  }
  ImGui::End();if(originalRequested)requestOriginalGrid();else if(!open)cancelCameraPicker();
 }
+void App::terrainPanel(){
+ if(ImGui::Checkbox("多层地形吸附",&terrainEnabled)){
+  finishGesture();cancelGesture();inputSuppressed=true;
+  if(terrainEnabled)gridEnabled=true;
+ }
+ if(!terrainEnabled)return;
+ if(!gridEnabled){ImGui::TextDisabled("请开启网格");return;}
+ if(!mapScene||!gridConfirmed){ImGui::TextDisabled("请选择场景相机");return;}
+ if(!terrain||terrainLevel!=levelWatch.current){ImGui::TextDisabled("正在读取地形");return;}
+ if(terrain->floors.empty()){ImGui::TextDisabled("无静态地面，沿用当前平面");return;}
+ std::string label=lockHeight?"Z "+std::to_string(*lockHeight):"自动";
+ if(ImGui::BeginCombo("高度",label.c_str())){
+  if(ImGui::Selectable("自动",!lockHeight))lockHeight.reset();
+  for(int z:terrain->heights)
+   if(ImGui::Selectable(("Z "+std::to_string(z)).c_str(),lockHeight==z))lockHeight=z;
+  ImGui::EndCombo();
+ }
+}
+static void drawTiles(ImDrawList* dl,const std::vector<Terrain::Tile>& tiles,
+                      const std::optional<Terrain::Tile>& hit,Point pointer,float scale){
+ for(const auto& tile:tiles){
+  auto xy=tile.xy;
+  bool selected=hit&&tile.plane==hit->plane&&xy.x==hit->xy.x&&xy.y==hit->xy.y;
+  ImVec2 corners[4];int n=0;
+  for(Point d:{Point{-.48f,-.48f},Point{.48f,-.48f},Point{.48f,.48f},Point{-.48f,.48f}}){
+   Point p=tile.plane->grid.project(xy+d);
+   if(!(std::abs(p.x)<1e6f&&std::abs(p.y)<1e6f))break;
+   corners[n++]=im(p);
+  }
+  if(n!=4)continue;
+  auto color=selected?IM_COL32(255,224,120,255):IM_COL32(82,222,221,165);
+  dl->AddPolyline(corners,4,color,ImDrawFlags_Closed,(selected?2.7f:1.3f)*scale);
+  dl->AddCircleFilled(im(tile.center),(selected?4.f:2.f)*scale,color);
+ }
+ if(hit){
+  char label[32];std::snprintf(label,sizeof(label),"Z %.0f",hit->plane->z);
+  auto a=im(pointer+Point{16,-32}*scale);auto size=ImGui::CalcTextSize(label);
+  dl->AddRectFilled({a.x-4,a.y-2},{a.x+size.x+4,a.y+size.y+2},IM_COL32(13,25,37,210),4);
+  dl->AddText(a,Pale,label);
+ }
+}
 void App::toggleMap(){
  resetPadGesture();releaseLaser();document.target.reset();
  mapEnabled=!mapEnabled;inputSuppressed=true;
@@ -430,13 +478,34 @@ void App::mapCanvas(float w,float h){
   return result;
  };
  document.target=mapEnabled?view(mapZ):nullptr;
+ terrainGap=false;
+ terrainActive=editing&&document.target&&gridEnabled&&terrainEnabled&&terrain&&
+               terrainLevel==levelWatch.current&&!terrain->floors.empty();
+ terrainBase=terrainActive?document.target:nullptr;
+ if(terrainActive){
+  Point p=padPointer?padCursor:pt(ImGui::GetIO().MousePos);
+  if(p.x>=0&&p.y>=0&&p.x<w&&p.y<h&&!settingsOpen&&!reportOpen&&!coopLaser&&
+     !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)){
+   std::vector<Terrain::Tile> tiles;
+   auto hit=terrain->nearby(p,lockHeight,view,tiles);
+   drawTiles(ImGui::GetBackgroundDrawList(),tiles,hit,p,uiScale);
+   if(hit)document.target=hit->plane;
+   else terrainGap=true;
+  }else terrainGap=true;
+ }
+ auto project=[&](Mark& mark){
+  return mark.plane&&mark.project(view(mark.plane->z),mark.tipPlane?view(mark.tipPlane->z):nullptr);
+ };
  for(auto& m:document.marks)if(m.plane){
-  if(m.plane->level==levelWatch.current)m.project(view(m.plane->z));
+  if(m.plane->level==levelWatch.current)project(m);
   else m.hidden=true;
  }
+ // A freehand stroke stays on its starting plane through the whole gesture.
+ if(drawing&&current.kind==Kind::Stroke&&current.plane&&document.target)
+  document.target=view(current.plane->z);
  mapPose.reset();
  if(!mapEnabled){canvas(w,h);return;}
- if(!document.target||(drawing&&!current.project(document.target))){
+ if(!document.target||(drawing&&!project(current))){
   finishGesture();cancelGesture();
   if(editing&&!cameraPickerOpen&&!document.target)
    ImGui::GetForegroundDrawList()->AddText({20*uiScale,16*uiScale},Gold,"地图标记暂停，请选择场景相机或切回屏幕");
@@ -473,7 +542,8 @@ void App::canvas(float w,float h){auto dl=ImGui::GetBackgroundDrawList();if(came
  if(numbering){if(inside&&!overUI)numberCells(grid.cell(mouse));else numberConnected=false;}
  if(cameraPickerOpen)return;
  if(inside&&!overUI&&eraseHeld){cancelGesture();if(!erasing){eraseBefore=document.snapshot();eraseLast=mouse;erasing=true;eraseChanged=false;}eraseChanged=document.eraseSweep(eraseLast,mouse,eraseRadius*uiScale)||eraseChanged;eraseLast=mouse;}
- if(inside&&!overUI&&!eraseHeld){
+ if(terrainGap&&tool==Kind::Arrow&&ImGui::IsMouseReleased(0))cancelGesture();
+ if(inside&&!overUI&&!eraseHeld&&(!terrainGap||tool==Kind::Stroke)){
   Point point=(tool!=Kind::Stroke&&snappingReady())?grid.snap(mouse):mouse;
   if(ImGui::IsMouseClicked(0)){current={};current.kind=tool;current.width=penWidth*uiScale;current.color=selectedColor();current.radius=(tool==Kind::Number?numberRadius:pinRadius)*uiScale;current.points={point};if(snapNumbers){numberBefore=document.snapshot();numbering=true;numberChanged=false;numberConnected=false;numberedCells.clear();numberCells(grid.cell(mouse));current.points.clear();}else if(tool==Kind::Pin||tool==Kind::Number){document.add(current);current.points.clear();}else{drawing=true;if(tool==Kind::Arrow)current.points.push_back(point);}}
   if(drawing&&io.MouseDown[0]){if(tool==Kind::Stroke){if(distance(current.points.back(),point)>.7f*uiScale)current.points.push_back(point);}else current.points.back()=point;}
