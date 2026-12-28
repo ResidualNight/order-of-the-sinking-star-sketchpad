@@ -130,8 +130,12 @@ void checkUnknownSceneWorker(uintptr_t image,size_t proofByte){
  until([&]{state=worker.poll(grid);return state!=GameGridState::Waiting;});
  assert(state==GameGridState::Preview&&!worker.pickerOptions().empty());
  assert(worker.pickerOptions().front().scenePose);
+ SceneCameraPose live{};
+ assert(worker.sampleScene(level,live)&&live.valid());
+ auto other=level;other.name+="other";assert(!worker.sampleScene(other,live));
  auto& evidence=*reinterpret_cast<uint8_t*>(image+proofByte);
  evidence^=1;
+ assert(!worker.sampleScene(level,live));
  assert(!worker.readCurrentLevel(level));
  assert(worker.poll(grid)==GameGridState::Unavailable&&worker.error==ErrorId::LevelChanged);
  evidence^=1;
@@ -155,8 +159,11 @@ void checkSceneCameraWorker(uintptr_t image,CameraFrame* camera,uintptr_t manage
  assert(worker.beginPicking(3840,2160,1));Sleep(60);advance(*camera);
  until([&]{state=worker.pollPicking();return state!=GameGridState::Waiting;});
  assert(state==GameGridState::Ready&&worker.pickerOptions()[0].scenePose);
+ LevelIdentity current;SceneCameraPose sample{};
+ assert(worker.readCurrentLevel(current)&&worker.sampleScene(current,sample)&&sample.valid());
  // New-source previews still cannot cross a changed initiating level at delivery.
  uint32_t changed=9,original=8;std::memcpy(reinterpret_cast<void*>(image+0xb01000+256),&changed,4);
+ assert(!worker.sampleScene(current,sample));
  assert(worker.pollPicking()==GameGridState::Unavailable&&worker.error==ErrorId::LevelChanged);
  std::memcpy(reinterpret_cast<void*>(image+0xb01000+256),&original,4);worker.cancel();idle(worker);
  *camera=gameCameraFixture();GameGridWorkerTestAccess::fixture(worker,slot,camera,true,managerRva);

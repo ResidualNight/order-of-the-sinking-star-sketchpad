@@ -76,6 +76,7 @@ public:
  bool begin(float w,float h,bool overrideHeight,float z);
  void captureBeforeOverlay(float w,float h);
  bool readCurrentLevel(LevelIdentity& identity);
+ bool sampleScene(const LevelIdentity& expected,SceneCameraPose& pose);
  ErrorId buildWarning()const{return checked&&!supported?ErrorId::UnsupportedGameBuild:ErrorId::None;}
  uint64_t requestId()const{return requestSerial;}
  std::vector<std::string> failureDetails()const;

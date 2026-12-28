@@ -137,6 +137,8 @@ inline Grid gridFromProjection(const float* m,const float* origin,const float* d
  double distance=(z-origin[2])/direction[2];double x0=std::round(origin[0]+direction[0]*distance),y0=std::round(origin[1]+direction[1]*distance);
  double d=m[12]*x0+m[13]*y0+m[14]*z+m[15];if(!std::isfinite(d)||d<.1)return g;
  double X=m[0]*x0+m[1]*y0+m[2]*z+m[3],Y=m[4]*x0+m[5]*y0+m[6]*z+m[7];
+ // The projection recenters its local cell origin as the camera pans.
+ g.anchor={float(x0),float(y0)};
  g.origin={float((X/d+1)*w*.5),float((1-Y/d)*h*.5)};
  g.u={float(w*.5*(m[0]+m[12])/d),float(h*.5*(m[12]-m[4])/d)};
  g.v={float(w*.5*(m[1]+m[13])/d),float(h*.5*(m[13]-m[5])/d)};

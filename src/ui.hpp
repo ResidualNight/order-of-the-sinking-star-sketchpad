@@ -13,6 +13,7 @@
 #include <string>
 #include <set>
 #include <deque>
+#include <optional>
 #include <memory>
 namespace sketch {
 class App {
@@ -23,6 +24,14 @@ public:
  double toolbarUntil=0;
  struct Trail {std::vector<Point> points; double release=-1;};
  std::deque<Trail> trails;
+ // Session-only. A sample is consumed by exactly one frame.
+ bool mapEnabled=false,mapScene=false;
+ float mapZ=0;int mapFlip=0,mapAspect=0,mapFit=0;
+ std::optional<SceneCameraPose> mapPose;
+ bool wantsMapPose()const;
+ Grid mapGrid(float w,float h,float z)const;
+ void toggleMap();
+ void mapCanvas(float w,float h);
  void setCoop(bool enabled);
  void coopBar(float w,float h);
  void laserOverlay(ImDrawList* dl);
