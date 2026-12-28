@@ -12,6 +12,8 @@ struct PenInput {
  POINT client{};
  ULONGLONG last=0;
  bool nearby=false;
+ // Zero means no usable tip pressure. A contact never requires pressure.
+ float pressure=0;
 
  // Same Windows pen signature used by the ImGui Win32 backend. Bit 7 is touch.
  static bool promotedMouse(LPARAM extra){return (extra&0xffffff80)==0xff515700;}
@@ -28,7 +30,7 @@ struct PenInput {
   if(button>=0)io.AddMouseButtonEvent(button,true);
  }
  void reset(ImGuiIO&io){
-  changeButton(io,-1);id=0;nearby=false;last=0;
+  pressure=0;changeButton(io,-1);id=0;nearby=false;last=0;
  }
  // A real mouse click can follow pen-up before we accept WM_MOUSEMOVE again.
  // The Win32 backend queues button state only, so queue its client position first.
@@ -37,7 +39,7 @@ struct PenInput {
   io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
   io.AddMousePosEvent(float(SHORT(LOWORD(pos))),float(SHORT(HIWORD(pos))));
  }
- bool feed(ImGuiIO&io,UINT msg,UINT32 pointer,POINT pos,POINTER_FLAGS flags,PEN_FLAGS pen,ULONGLONG now){
+ bool feed(ImGuiIO&io,UINT msg,UINT32 pointer,POINT pos,POINTER_FLAGS flags,PEN_FLAGS pen,ULONGLONG now,UINT force=0){
   if(button>=0&&id!=pointer)return false;
   if(msg==WM_POINTERCAPTURECHANGED||msg==WM_POINTERLEAVE||(flags&POINTER_FLAG_CANCELED)){
    if(!nearby||id!=pointer)return false;
@@ -46,6 +48,7 @@ struct PenInput {
   id=pointer;client=pos;nearby=true;last=now;position(io);
   const bool down=msg!=WM_POINTERUP&&(msg==WM_POINTERDOWN||(flags&POINTER_FLAG_INCONTACT));
   const bool eraser=(pen&(PEN_FLAG_ERASER|PEN_FLAG_INVERTED|PEN_FLAG_BARREL))!=0;
+  pressure=down&&!eraser&&force<=1024?float(force)/1024.f:0.f;
   changeButton(io,down?(eraser?1:0):-1);
   return true;
  }
@@ -68,7 +71,8 @@ struct PenInput {
   }
   POINT point=info.pointerInfo.ptPixelLocation;
   if(!ScreenToClient(hwnd,&point)){reset(io);return false;}
-  return feed(io,msg,pointer,point,info.pointerInfo.pointerFlags,info.penFlags,GetTickCount64());
+  return feed(io,msg,pointer,point,info.pointerInfo.pointerFlags,info.penFlags,GetTickCount64(),
+              (info.penMask&PEN_MASK_PRESSURE)?info.pressure:0);
  }
  void refresh(ImGuiIO&io)const {
   // Override the backend's optional GetCursorPos fallback after NewFrame.

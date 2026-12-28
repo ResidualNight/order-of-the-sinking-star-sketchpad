@@ -6,7 +6,12 @@
 #include <limits>
 
 namespace sketch {
-struct Point { float x=0,y=0; Point operator+(Point b)const{return{x+b.x,y+b.y};} Point operator-(Point b)const{return{x-b.x,y-b.y};} Point operator*(float s)const{return{x*s,y*s};} };
+struct Point {
+ float x=0,y=0;
+ // Only freehand samples carry a non-unit width. Geometry operators produce
+ // ordinary positions; clipping interpolates this attribute explicitly.
+ float inkScale=1;
+ Point operator+(Point b)const{return{x+b.x,y+b.y};} Point operator-(Point b)const{return{x-b.x,y-b.y};} Point operator*(float s)const{return{x*s,y*s};} };
 inline float dot(Point a,Point b){return a.x*b.x+a.y*b.y;}
 inline float length(Point a){return std::sqrt(dot(a,a));}
 inline float distance(Point a,Point b){return length(a-b);}
@@ -73,17 +78,22 @@ public:
    if(m.kind==Kind::Pin||m.kind==Kind::Number){if(distance(center,m.points[0])<=radius+m.radius){changed=true;continue;}output.push_back(m);continue;}
    if(m.kind==Kind::Arrow){Point a=m.points[0],b=m.points.back();float n=length(b-a);Point d=n>.01f?(b-a)*(1/n):Point{1,0};Point normal{-d.y,d.x};float h=std::max(12.f,m.width*4);Point h1=b-d*h+normal*(h*.45f),h2=b-d*h-normal*(h*.45f);
     if(segmentDistance(center,a,b)<=radius+m.width*.5f||segmentDistance(center,b,h1)<=radius+m.width*.5f||segmentDistance(center,b,h2)<=radius+m.width*.5f){changed=true;continue;}output.push_back(m);continue;}
-   float r=radius+m.width*.5f;
-   if(m.points.size()==1){if(distance(center,m.points[0])<=r){changed=true;continue;}output.push_back(m);continue;}
+   auto extent=[&](Point p){return radius+m.width*.5f*p.inkScale;};
+   if(m.points.size()==1){if(distance(center,m.points[0])<=extent(m.points[0])){changed=true;continue;}output.push_back(m);continue;}
    Mark fragment=m;fragment.points.clear();
    auto flush=[&](){if(!fragment.points.empty()){output.push_back(fragment);fragment.points.clear();}};
    auto keep=[&](Point a,Point b){if(fragment.points.empty())fragment.points.push_back(a);else if(distance(fragment.points.back(),a)>.05f){flush();fragment.points.push_back(a);}if(distance(a,b)>.001f)fragment.points.push_back(b);};
-   for(size_t i=1;i<m.points.size();++i){Point a=m.points[i-1],b=m.points[i],d=b-a,f=a-center;float aa=dot(d,d),bb=2*dot(f,d),cc=dot(f,f)-r*r;
+   for(size_t i=1;i<m.points.size();++i){Point a=m.points[i-1],b=m.points[i],d=b-a,f=a-center;
+    float r=.5f*(extent(a)+extent(b));
+    auto cut=[&](float t){
+     Point p=a+d*t;p.inkScale=a.inkScale+(b.inkScale-a.inkScale)*t;return p;
+    };
+    float aa=dot(d,d),bb=2*dot(f,d),cc=dot(f,f)-r*r;
     if(aa<.000001f){if(cc>0)keep(a,b);else{changed=true;flush();}continue;}
     float disc=bb*bb-4*aa*cc;
     if(disc<=0){if(cc>=0)keep(a,b);else{changed=true;flush();}continue;}
     float lo=std::max(0.f,(-bb-std::sqrt(disc))/(2*aa)),hi=std::min(1.f,(-bb+std::sqrt(disc))/(2*aa));
-    if(lo>=hi){keep(a,b);continue;}changed=true;if(lo>0)keep(a,a+d*lo);flush();if(hi<1)keep(a+d*hi,b);
+    if(lo>=hi){keep(a,b);continue;}changed=true;if(lo>0)keep(a,cut(lo));flush();if(hi<1)keep(cut(hi),b);
    }flush();
   }
   if(changed)marks=std::move(output);return changed;
@@ -100,8 +110,12 @@ public:
   auto end=std::remove_if(marks.begin(),marks.end(),[&](const Mark&m){
    if(m.points.empty())return false;
    if(m.kind==Kind::Pin||m.kind==Kind::Number)return segmentDistance(m.points[0],a,b)<=radius+m.radius;
-   float r=radius+m.width*.5f;if(m.points.size()==1)return segmentDistance(m.points[0],a,b)<=r;
-   for(size_t i=1;i<m.points.size();++i)if(hitSegment(m.points[i-1],m.points[i],r))return true;
+   float r=radius+m.width*.5f;
+   if(m.points.size()==1)return segmentDistance(m.points[0],a,b)<=radius+m.width*.5f*m.points[0].inkScale;
+   for(size_t i=1;i<m.points.size();++i){
+    auto p=m.points[i-1],q=m.points[i];
+    if(hitSegment(p,q,radius+m.width*.25f*(p.inkScale+q.inkScale)))return true;
+   }
    if(m.kind==Kind::Arrow){Point start=m.points.front(),tip=m.points.back();float n=length(tip-start);Point direction=n>.01f?(tip-start)*(1/n):Point{1,0},normal{-direction.y,direction.x};float h=std::max(12.f,m.width*4);return hitSegment(tip,tip-direction*h+normal*(h*.45f),r)||hitSegment(tip,tip-direction*h-normal*(h*.45f),r);}
    return false;
   });bool changed=end!=marks.end();marks.erase(end,marks.end());return changed;

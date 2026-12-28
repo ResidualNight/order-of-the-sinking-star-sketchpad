@@ -23,6 +23,7 @@ bool readFile(const std::wstring& path,std::string& text){
 }
 std::string encodePreferences(const App& app){
  std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(9)<<"format=1\nauto_clear="<<app.autoClearOnLevel<<"\ngrid="<<app.gridEnabled<<"\ntint="<<app.tint<<"\ncolor="<<app.colorIndex<<"\ncustom1="<<app.colors[3]<<"\ncustom2="<<app.colors[4]<<"\npen_width="<<app.penWidth<<"\nerase_radius="<<app.eraseRadius<<"\npin_radius="<<app.pinRadius<<"\nnumber_radius="<<app.numberRadius<<"\nmark_opacity="<<app.markOpacity<<"\ntint_opacity="<<app.tintOpacity<<'\n';
+ out<<"pen.pressure="<<app.pressureEnabled<<"\npen.smooth="<<app.smoothEnabled<<"\npen.smoothing="<<app.smoothing<<'\n';
  out<<"tint.monochrome="<<app.monochromeTint<<'\n';
  out<<"pad.wheel_scale="<<app.padWheelScale<<"\npad.wheel_opacity="<<app.padWheelOpacity<<'\n';
  out<<"coop.enabled="<<app.coop<<'\n';
@@ -41,6 +42,8 @@ bool decodePreferences(const std::string& text,App& app){
  auto scalar=[&](const char* name,float& field,float lo,float hi){auto it=entries.find(name);if(it==entries.end())return true;float v=0;if(!number(it->second,v)||!std::isfinite(v)||v<lo||v>hi)return false;field=v;return true;};
  if(!boolean("auto_clear",values.autoClearOnLevel)||!boolean("grid",values.gridEnabled)||!boolean("tint",values.tint)||!integer("color",values.colorIndex,0,4)||!scalar("pen_width",values.penWidth,1,12)||!scalar("erase_radius",values.eraseRadius,5,60)||!scalar("pin_radius",values.pinRadius,16,48)||!scalar("number_radius",values.numberRadius,16,48)||!scalar("mark_opacity",values.markOpacity,.2f,.95f)||!scalar("tint_opacity",values.tintOpacity,.04f,.5f))return false;
  if(!boolean("coop.enabled",values.coop))return false;
+ if(!boolean("pen.pressure",values.pressureEnabled)||!boolean("pen.smooth",values.smoothEnabled)||
+    !scalar("pen.smoothing",values.smoothing,0,.85f))return false;
  if(!boolean("tint.monochrome",values.monochromeTint))return false;
  if(!scalar("pad.wheel_scale",values.padWheelScale,.5f,1.5f)||!scalar("pad.wheel_opacity",values.padWheelOpacity,.25f,1.f))return false;
  if(!integer("pad.ui_mode",values.padUiMode,0,2)||!boolean("pad.entry",values.padEntryEnabled)||!scalar("pad.speed",values.padSpeed,.25f,3.f))return false;
@@ -51,6 +54,7 @@ bool decodePreferences(const std::string& text,App& app){
  std::array<KeyBinding,size_t(Action::Count)> bindings{};
  for(int i=0;i<int(Action::Count);++i){bindings[i]=values.bindings.get(static_cast<Action>(i));auto it=entries.find(std::string("key.")+ActionNames[i]);if(it==entries.end())continue;std::string data=it->second;for(auto&c:data)if(c==',')c=' ';std::istringstream in(data);int key=0,mods=0,companion=0;if(!(in>>key>>mods>>companion)||mods<0||mods>7||keyCode(fromCode(key))!=key||keyCode(fromCode(companion))!=companion)return false;in>>std::ws;if(!in.eof())return false;bindings[i]={fromCode(key),fromMods(mods),fromCode(companion)};}
  if(!values.bindings.restore(bindings))return false;
+ app.pressureEnabled=values.pressureEnabled;app.smoothEnabled=values.smoothEnabled;app.smoothing=values.smoothing;
  app.coop=values.coop;
  app.padBindings=values.padBindings;app.padWheelScale=values.padWheelScale;app.padWheelOpacity=values.padWheelOpacity;app.padUiMode=values.padUiMode;app.padEntryEnabled=values.padEntryEnabled;app.padSpeed=values.padSpeed;app.autoClearOnLevel=values.autoClearOnLevel;app.gridEnabled=values.gridEnabled;app.tint=values.tint;app.monochromeTint=values.monochromeTint;app.gridDirections=values.gridDirections;app.colorIndex=values.colorIndex;app.colors=values.colors;app.penWidth=values.penWidth;app.eraseRadius=values.eraseRadius;app.pinRadius=values.pinRadius;app.numberRadius=values.numberRadius;app.markOpacity=values.markOpacity;app.tintOpacity=values.tintOpacity;app.bindings=values.bindings;return true;
 }
