@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "terrain.hpp"
 #include "grid.hpp"
 #include "camera_grid.hpp"
 #include "camera_picker.hpp"
@@ -168,7 +169,35 @@ void checkCameraRenderScale(const CameraFrame& captured){
   <<" render-size cases, rounding, projection equivalence and invalid-size rejection\n";
 }
 }
-int main(){std::cout.setf(std::ios::unitbuf);checkGridStability();
+static void checkTerrain(){
+ // A synthetic 1 x 1 x 4 column. Bits 0,1,3 are solid, so only 2 and 4 are exposed.
+ std::vector<unsigned char> bytes;
+ auto append=[&](auto value){
+  size_t i=bytes.size();bytes.resize(i+sizeof(value));std::memcpy(bytes.data()+i,&value,sizeof(value));
+ };
+ append(uint32_t(0x79746e65));append(uint16_t(7));append(uint64_t(25));append(uint64_t(1));
+ append(uint64_t(8));for(char c:std::string("Wall_Set"))append(c);append(uint64_t(0));
+ append(uint32_t(1));append(uint32_t(1));append(uint16_t(0));append(uint32_t(79));
+ auto tag=[&](int field){append(uint8_t(0xfd));append(uint8_t(field));append(uint8_t(16));append(uint32_t(0));};
+ for(int i=3;i<=5;++i){tag(i);append(int32_t(i==5?4:1));}
+ tag(6);append(uint32_t(0));append(uint64_t(1));append(uint64_t(11));
+ tag(7);append(uint32_t(0));append(uint64_t(4));
+ for(size_t n=0;n<bytes.size();++n)assert(terrain_io::parse({bytes.data(),n}).floors.empty());
+ auto t=terrain_io::parse({bytes.data(),bytes.size()});
+ assert(t.floors.size()==2&&t.has(0,0,2)&&t.has(0,0,4)&&!t.has(0,0,1));
+ bytes.back()=1;assert(terrain_io::parse({bytes.data(),bytes.size()}).floors.empty());
+ Grid g;g.valid=true;g.origin={400,300};
+ auto view=[&](float z){return std::make_shared<MapPlane>(MapPlane{g,{},z});};
+ std::vector<Terrain::Tile> tiles;
+ auto best=t.nearby(g.origin,{},view,tiles);
+ assert(best&&best->plane->z==4&&tiles.size()==2);
+ auto locked=t.nearby(g.origin,2,view,tiles);
+ assert(locked&&locked->plane->z==2&&tiles.size()==1);
+ assert(!t.nearby(g.at(1,0),{},view,tiles));
+ assert(!t.nearby({NAN,0},{},view,tiles));
+ std::cout<<"PASS: synthetic surfaces, truncated and invalid data, overlapping layers, height lock and gaps\n";
+}
+int main(){std::cout.setf(std::ios::unitbuf);checkTerrain();checkGridStability();
  checkLevelWatch();
  checkCameraDiagnostics();
  Document d;Mark s;s.points={{0,0},{100,0}};d.add(s);auto before=d.snapshot();assert(d.eraseCircle({50,0},10));d.record(before);assert(d.marks.size()==2);assert(d.marks[0].points.back().x<40);assert(d.marks[1].points.front().x>60);assert(d.undo());assert(d.marks.size()==1&&d.marks[0].points.size()==2);assert(d.redo());assert(d.marks.size()==2);
